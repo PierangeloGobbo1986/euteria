@@ -948,6 +948,8 @@ button.eye .icon { width: 18px; height: 18px; }
 [data-layout=computer] #shift-bar-back { order: 3; }
 [data-layout=computer] #shift-bar-on { order: 4; }
 .tempo-bpm { margin: 0; color: var(--dim); font-size: 13px; white-space: nowrap; }
+/* 3.4.0: which part of the grid its fields are of */
+.grid-part { margin: 6px 0 0; color: var(--dim); font-size: 12px; max-width: 60ch; }
 .analysis-card .edit-panel { background: none; border: 0; padding: 0; margin: 0; }
 .analysis-card .grid-edit { display: flex; flex-direction: column; gap: 8px; }
 .analysis-card .grid-row { gap: 8px 22px; }

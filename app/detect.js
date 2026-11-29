@@ -23,7 +23,8 @@
 // made by hand.
 
 import { BeatTracker, config, detectionPlan, songAudio } from "../src/beats.js";
-import { gridFromBeats } from "../src/tempo.js";
+import { tempoMap } from "../src/tempo.js";
+import { barAt, barNumber } from "../src/grid.js";
 import { segmentsFrom } from "../src/chords.js";
 import { detectBrowser, detectHandheld, webgpuInfo } from "../src/device.js";
 import { tr, trn } from "../src/i18n.js";
@@ -67,6 +68,37 @@ export function readAnalysis(manifest) {
 }
 
 const ms3 = (list) => list.map((t) => Math.round(t * 1000) / 1000);
+
+// What the tempo found is, in words (src/tempo.js tempoMap() `fit`): its
+// tempo and meter, and how often they change (3.4.0: the grid follows them);
+// fromBar: the index of the bar it was found from (null: the whole song), in
+// `grid` (the grid made of it). kept: found before, the song kept it.
+export function tempoSaid(fit, fromBar, grid, { kept = false } = {}) {
+  const v = { bpm: fit.bpm.toFixed(1), meter: fit.meter };
+  const changes = (fit.parts || []).length;
+  if (fromBar !== null && fromBar !== undefined) {
+    const bar = barNumber(grid, Math.max(0, fromBar));
+    if (!changes) return tr("From bar {bar}: {bpm} BPM in {meter}. The grid before it stays as it was.", { ...v, bar });
+    return trn(
+      changes,
+      "From bar {bar}: {bpm} BPM in {meter}, changing once further on (the grid follows it). The grid before it stays as it was.",
+      "From bar {bar}: {bpm} BPM in {meter}, changing {n} times further on (the grid follows it). The grid before it stays as it was.",
+      { ...v, bar }
+    );
+  }
+  if (changes) {
+    return trn(
+      changes,
+      "Tempo found: {bpm} BPM in {meter}. It changes once further on, and the grid follows it: check the grid there.",
+      "Tempo found: {bpm} BPM in {meter} at the start. It changes {n} times further on, and the grid follows it: check the grid where it changes.",
+      v
+    );
+  }
+  if (kept) return tr("The grid of the tempo found: {bpm} BPM in {meter}.", v);
+  return fit.quality.driftMs > DRIFT_MS
+    ? tr("Tempo found: {bpm} BPM in {meter} on average. It varies in this song: check the grid, towards the end above all.", v)
+    : tr("Tempo found: {bpm} BPM in {meter}. Bars and Chords is ready.", v);
+}
 
 export class TempoDetection {
   // ctx: {app, player, phone, notice(text, kind, ms), apply(analysis, fit,
@@ -120,12 +152,14 @@ export class TempoDetection {
 
   // Runs on `song` (open from `file`, named `name`): the tempo (a new grid),
   // the chords, or both; write: the chords (found now, or kept in the song)
-  // written in the bars at the end.
-  start(song, file, name, { tempo = false, chords = false, write = chords } = {}) {
+  // written in the bars at the end. from: the grid made from the playhead
+  // on (3.4.0; null: the whole song); fromBar: the chords written from that
+  // bar on.
+  start(song, file, name, { tempo = false, chords = false, write = chords, from = null, fromBar = 0 } = {}) {
     this.cancel();
     if (!this.supported || !song || !(tempo || chords)) return;
     const tracker = new BeatTracker();
-    const job = { song, tracker, tempo, chords, write, model: null };
+    const job = { song, tracker, tempo, chords, write, model: null, from, fromBar };
     job.done = this._run(job, file, name);
     this.job = job;
     this.ctx.refreshPage();
@@ -176,7 +210,11 @@ export class TempoDetection {
         if (!current()) return;
         const result = await tracker.detect(job.chords ? audio.slice() : audio, plan);
         if (!current()) return;
-        fit = gridFromBeats(result.beats, result.downbeats, job.song.duration);
+        // The whole song's map (kept with the beats), and the one from the
+        // playhead the grid is made of.
+        const whole = tempoMap(result.beats, result.downbeats, job.song.duration);
+        fit = job.from === null ? whole : tempoMap(result.beats, result.downbeats, job.song.duration, { from: job.from });
+        const summary = whole || fit;
         // The chords found before stay: they do not depend on the beats.
         analysis = {
           ...(analysis.chords ? { chords: analysis.chords } : {}),
@@ -184,11 +222,11 @@ export class TempoDetection {
           model: plan.model.key,
           detected_with: `EUTERIA Web ${VERSION()}`.trim(),
           detected_at: new Date().toISOString(),
-          bpm: fit ? fit.bpm : null,
-          time_signature: fit ? fit.meter : null,
-          first_beat: fit ? fit.anchor : null,
-          beats_per_bar: fit ? fit.beatsPerBar : null,
-          drift_ms: fit ? fit.quality.driftMs : null,
+          bpm: summary ? summary.bpm : null,
+          time_signature: summary ? summary.meter : null,
+          first_beat: summary ? summary.anchor : null,
+          beats_per_bar: summary ? summary.beatsPerBar : null,
+          drift_ms: summary ? summary.quality.driftMs : null,
           backend: result.backend,
           seconds: Math.round(result.totalMs / 100) / 10,
           beats: ms3(result.beats),
@@ -225,26 +263,28 @@ export class TempoDetection {
       }
       this.job = null;
       const write = job.write && !chordError && (!job.tempo || !!fit);
-      const written = this.ctx.apply(analysis, fit, { tempo: job.tempo, chords: write }) || 0;
+      const written = this.ctx.apply(analysis, fit, { tempo: job.tempo, chords: write, from: job.tempo ? job.from : null, fromBar: job.fromBar }) || 0;
       const said = [];
       if (job.tempo) {
-        if (!fit) said.push(tr("No steady beat found in this song: Bars and Chords works by hand."));
+        if (!fit) said.push(job.from === null ? tr("No steady beat found in this song: Bars and Chords works by hand.") : tr("No steady beat found from here on: Bars and Chords works by hand."));
         else {
-          const v = { bpm: fit.bpm.toFixed(1), meter: fit.meter };
-          said.push(
-            fit.quality.driftMs > DRIFT_MS
-              ? tr("Tempo found: {bpm} BPM in {meter} on average. It varies in this song: check the grid, towards the end above all.", v)
-              : tr("Tempo found: {bpm} BPM in {meter}. Bars and Chords is ready.", v)
-          );
+          const grid = this.ctx.app.grid;
+          said.push(tempoSaid(fit, job.from === null ? null : barAt(grid, fit.anchor + 1e-6), grid));
         }
       }
       if (job.write && (!job.tempo || fit)) {
+        const from = job.fromBar || 0;
+        const bar = from ? barNumber(this.ctx.app.grid, from) : 0;
         said.push(
           chordError
             ? tr("The chords could not be found: {error}", { error: chordError })
-            : written
-              ? trn(written, "Chord found in {n} bar: check it by ear.", "Chords found in {n} bars: check them by ear.")
-              : tr("No chords found in this song.")
+            : !from
+              ? written
+                ? trn(written, "Chord found in {n} bar: check it by ear.", "Chords found in {n} bars: check them by ear.")
+                : tr("No chords found in this song.")
+              : written
+                ? trn(written, "From bar {bar}: chord found in {n} bar, check it by ear.", "From bar {bar}: chords found in {n} bars, check them by ear.", { bar })
+                : tr("From bar {bar}: no chords found.", { bar })
         );
       }
       this.say(said.join(" "), chordError ? "error" : job.tempo && !fit ? "" : "ok", 10000);

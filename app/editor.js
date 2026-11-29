@@ -46,9 +46,14 @@ import {
   BPM_RANGE,
   DEFAULT_BPM,
   rebuildGrid,
+  spliceGrid,
   gridEdits,
   barNumber,
   barAt,
+  barMeter,
+  beatsPerBar,
+  allParts,
+  partAt,
   slotBeats,
   slotCount,
   chordWords,
@@ -106,9 +111,24 @@ export class Editor {
     return chordView(chordTexts(this.grid.chords), this.shift);
   }
 
+  // The meter the fields are of: the first bar selected's (3.4.0: a grid in
+  // parts has bars in more than one), else that at the playhead.
+  get meterNow() {
+    const g = this.grid;
+    if (this.sel && g.bars.length) return barMeter(g, this.sel.lo);
+    return allParts(g)[this.partNow].meter;
+  }
+
+  // The part of the grid at the playhead (its index in allParts(): 0, the
+  // first). The fields of the grid's tempo, meter and first beat are its.
+  get partNow() {
+    const g = this.grid;
+    return g.parts && g.parts.length ? partAt(g, this.ctx.player.position) : 0;
+  }
+
   // How many fields the meter has, and the beat each one is.
   get slotCount() {
-    return slotCount(this.grid.meter);
+    return slotCount(this.meterNow);
   }
 
   // The field of the beat being written.
@@ -166,7 +186,17 @@ export class Editor {
     $("anchor-box").append(this.anchor.el);
     $("set-anchor").addEventListener("click", () => {
       const t = this._beatNear(clamp(this.ctx.player.position, 0, this.duration));
-      this.rebuild({ firstBeat: t }, tr("First beat at {time}: a bar starts there, the grid goes both ways.", { time: fmtTime(t, 3) }));
+      const p = this.partNow;
+      if (p === 0) {
+        this.rebuild({ firstBeat: t }, tr("First beat at {time}: a bar starts there, the grid goes both ways.", { time: fmtTime(t, 3) }));
+        return;
+      }
+      // A later part of the grid (3.4.0): its bars moved so that one starts
+      // there, its first one by less than half a bar.
+      const part = this.grid.parts[p - 1];
+      const B = (beatsPerBar(part.meter) * 60) / part.bpm;
+      const at = t + Math.round((part.at - t) / B) * B;
+      this.rebuild({ firstBeat: at }, tr("A bar starts at {time}: this part of the grid moved there.", { time: fmtTime(t, 3) }));
     });
     $("bpm-double").addEventListener("click", () => this.scaleTempo(2));
     $("bpm-half").addEventListener("click", () => this.scaleTempo(0.5));
@@ -228,7 +258,7 @@ export class Editor {
 
   // The names of the fields: the beat of each (in 6/8, beats 1 and 4).
   _labelSlots() {
-    const beats = slotBeats(this.grid.meter);
+    const beats = slotBeats(this.meterNow);
     this.slots.forEach((input, k) => {
       if (k < beats.length) input.setAttribute("aria-label", tr("Chord on beat {n}", { n: beats[k] + 1 }));
     });
@@ -260,7 +290,8 @@ export class Editor {
   _beatNear(t) {
     const found = this.ctx.app.analysis && this.ctx.app.analysis.beats;
     if (!Array.isArray(found) || !found.length) return t;
-    const bpm = this.grid.bpm || DEFAULT_BPM;
+    const g = this.grid;
+    const bpm = (g.parts && g.parts.length ? allParts(g)[partAt(g, t)].bpm : g.bpm) || DEFAULT_BPM;
     const tol = 20 / bpm;
     let best = null;
     for (const b of found) if (Math.abs(b - t) <= tol && (best === null || Math.abs(b - t) < Math.abs(best - t))) best = b;
@@ -547,7 +578,7 @@ export class Editor {
   // is empty where they differ, with … in it). As many fields as the meter
   // has beats a chord may start on.
   loadInput() {
-    const beats = slotBeats(this.grid.meter);
+    const beats = slotBeats(this.meterNow);
     const n = beats.length;
     this.slots.forEach((input, k) => (input.hidden = k >= n));
     if (this.slot >= n) this.slot = n - 1;
@@ -597,11 +628,14 @@ export class Editor {
       edits.push([k, chordWords(names.store(text))]); // in the song's own key
     }
     if (!edits.length) return;
-    this._setChords(t.lo, t.hi, (_, current) => {
-      const slots = current ? [...current] : new Array(n).fill("");
+    this._setChords(t.lo, t.hi, (j, current) => {
+      // A bar of another meter (a grid in parts): its own slots.
+      const m = slotCount(barMeter(this.grid, t.lo + j));
+      const slots = current ? [...current] : new Array(m).fill("");
       for (const [k, words] of edits) {
+        if (k >= m) continue;
         if (words.length <= 1) slots[k] = words[0] || "";
-        else spread(words, n - k).forEach((w, j) => (slots[k + j] = w));
+        else spread(words, m - k).forEach((w, q) => (slots[k + q] = w));
       }
       return slots;
     });
@@ -704,9 +738,10 @@ export class Editor {
 
   // The meter of the song (the Tempo and key card): the grid rebuilt from its
   // anchor; a song without bars keeps the meter alone, for the metronome and
-  // for the grid to come. Returns what was done, or "".
+  // for the grid to come. In a grid in parts, the meter of the part at the
+  // playhead. Returns what was done, or "".
   setMeter(meter) {
-    if (!this.ctx.player.song || meter === this.grid.meter) return "";
+    if (!this.ctx.player.song || meter === allParts(this.grid)[this.partNow].meter) return "";
     if (this.grid.bars.length) {
       const said = tr("Meter {meter}: grid rebuilt from the anchor.", { meter });
       this.rebuild({ meter }, said);
@@ -721,17 +756,38 @@ export class Editor {
     return said;
   }
 
-  // Tempo, meter or anchor changed: the grid rebuilt from the anchor.
+  // Tempo, meter or anchor changed: the grid rebuilt from the anchor. In a
+  // grid in parts (3.4.0), those of the part at the playhead (its anchor: its
+  // first bar line), the others as they are.
   rebuild(fields, message) {
     if (!this.ctx.player.song) return;
     this.commitInput();
     const g = this.grid;
-    const next = rebuildGrid({ ...g, bpm: g.bpm || DEFAULT_BPM, ...fields }, this.duration);
+    const p = this.partNow;
+    let edited;
+    if (p === 0) edited = { ...g, bpm: g.bpm || DEFAULT_BPM, ...fields };
+    else {
+      const parts = g.parts.map((x) => ({ ...x }));
+      const part = parts[p - 1];
+      if (fields.bpm) part.bpm = fields.bpm;
+      if (fields.meter) part.meter = fields.meter;
+      if (Number.isFinite(fields.firstBeat)) part.at = fields.firstBeat;
+      delete part.hold;
+      edited = { ...g, parts };
+    }
+    const next = rebuildGrid(edited, this.duration);
     const shift = next.shift || 0;
+    const to = next.to || ((i) => i + shift);
     delete next.shift;
+    delete next.to;
     this.ctx.app.grid = next;
     this.built = true;
-    if (this.sel) this.sel = { anchor: this.sel.anchor + shift, lo: this.sel.lo + shift, hi: this.sel.hi + shift };
+    if (this.sel) {
+      const lo = to(this.sel.lo);
+      const hi = to(this.sel.hi);
+      const anchor = to(this.sel.anchor);
+      this.sel = lo === null || hi === null ? null : { anchor: anchor === null ? lo : anchor, lo, hi };
+    }
     this._labelSlots();
     this._edited(message);
     if (this.on && this.sel) this.select(this.sel);
@@ -741,7 +797,7 @@ export class Editor {
   // ×2 and ÷2: the tempo of the grid doubled or halved, from the anchor
   // (the tempo detection may find half or twice the tempo).
   scaleTempo(factor) {
-    const bpm = Math.round((this.grid.bpm || DEFAULT_BPM) * factor * 1000) / 1000;
+    const bpm = Math.round((allParts(this.grid)[this.partNow].bpm || DEFAULT_BPM) * factor * 1000) / 1000;
     if (bpm < BPM_RANGE[0] || bpm > BPM_RANGE[1]) return;
     this.rebuild({ bpm }, tr("Grid at {bpm} BPM.", { bpm: bpm.toFixed(1) }));
   }
@@ -777,36 +833,57 @@ export class Editor {
 
   // The chords found in the song (app.analysis.chords, src/chords.js) on
   // the beats of every bar, spelled in the song's key, in place of the chords
-  // it had (a bar without a clear chord is left empty). quiet: no message
-  // here. Returns how many bars got a chord.
-  writeChords({ quiet = false } = {}) {
+  // it had (a bar without a clear chord is left empty); from bar `from` on
+  // (3.4.0: Detect chords from the playhead), those before as they are.
+  // quiet: no message here. Returns how many bars got a chord.
+  writeChords({ quiet = false, from = 0 } = {}) {
     const { app, player } = this.ctx;
     const found = app.analysis && app.analysis.chords;
     if (!player.song || !found || !Array.isArray(found.segments)) return 0;
     this.commitInput();
     const g = this.grid;
     if (!g.bars.length) return 0;
-    const chords = barChords(found.segments, g, { duration: this.duration });
+    const start = Math.max(0, from || 0);
+    const written = barChords(found.segments, g, { duration: this.duration, want: (i) => i >= start });
+    const chords = new Map([...g.chords].filter(([i]) => i < start));
+    for (const [i, slots] of written) chords.set(i, slots);
     app.grid = { ...g, chords };
     this.loadInput();
-    this._edited(
-      quiet ? "" : chords.size ? trn(chords.size, "Chord found in {n} bar: check it by ear.", "Chords found in {n} bars: check them by ear.") : tr("No chords found in this song.")
-    );
-    return chords.size;
+    const n = written.size;
+    this._edited(quiet ? "" : this.chordsSaid(n, start));
+    return n;
   }
 
-  // The grid the tempo detection made (fit: {bpm, meter, anchor}), in place
-  // of the song's: built from the anchor, bars numbered from 1, the chords
-  // kept with the bars they were in, and shown. A change to save.
-  detected(fit) {
+  // What writeChords() did, in words: n bars got a chord, from bar index
+  // `from` on (0: the whole song).
+  chordsSaid(n, from = 0) {
+    if (!from) return n ? trn(n, "Chord found in {n} bar: check it by ear.", "Chords found in {n} bars: check them by ear.") : tr("No chords found in this song.");
+    const bar = barNumber(this.grid, from);
+    return n
+      ? trn(n, "From bar {bar}: chord found in {n} bar, check it by ear.", "From bar {bar}: chords found in {n} bars, check them by ear.", { bar })
+      : tr("From bar {bar}: no chords found.", { bar });
+  }
+
+  // The grid the tempo detection made (fit: src/tempo.js tempoMap() {bpm,
+  // meter, anchor, parts}), in place of the song's: built from the anchor,
+  // bars numbered from 1, the chords kept with the bars they were in, and
+  // shown. from (3.4.0, Detect tempo from the playhead): the grid as it was
+  // up to fit.anchor, the fit from there on (src/grid.js spliceGrid()). A
+  // change to save.
+  detected(fit, { from = false } = {}) {
     const { app, player, timeline } = this.ctx;
     if (!player.song) return;
     this.commitInput();
     this.on = false;
     timeline.setEditing(false);
-    const next = rebuildGrid({ ...this.grid, bpm: fit.bpm, meter: fit.meter, firstBeat: fit.anchor }, this.duration);
+    let next;
+    if (from && this.grid.bars.length) next = spliceGrid(this.grid, fit, this.duration);
+    else {
+      next = rebuildGrid({ ...this.grid, bpm: fit.bpm, meter: fit.meter, firstBeat: fit.anchor, parts: fit.parts || [] }, this.duration);
+      next.offset = 0;
+    }
     delete next.shift;
-    next.offset = 0;
+    delete next.to;
     app.grid = next;
     this.built = true;
     this.sel = null;
@@ -908,7 +985,7 @@ export class Editor {
     this.commitInput(k);
     this.loadInput();
     if (document.activeElement === input) input.select();
-    const beat = slotBeats(this.grid.meter)[k] + 1;
+    const beat = slotBeats(this.meterNow)[k] + 1;
     this.say(trn(n, "{chord} pasted on beat {beat} of {n} bar.", "{chord} pasted on beat {beat} of {n} bars.", { chord: this.clipChord, beat }));
   }
 
@@ -923,14 +1000,14 @@ export class Editor {
     const n = this.clip.length;
     let { lo, hi } = this.sel;
     if (lo === hi) hi = Math.min(this.grid.bars.length - 1, lo + n - 1);
-    const meter = this.grid.meter;
     const copied = this.clipSections || [];
     if (copied.length) {
       let sections = setSection(this.grid.sections, lo, hi, null);
       for (let base = lo; base <= hi; base += n) for (const s of copied) if (base + s.hi <= hi) sections = setSection(sections, base + s.lo, base + s.hi, s);
       this.ctx.app.grid = { ...this.grid, sections };
     }
-    this._setChords(lo, hi, (k) => (this.clip[k % n] ? toSlots(this.clip[k % n], meter) : null));
+    // Each bar on the slots of its meter (copied in another, or a grid in parts).
+    this._setChords(lo, hi, (k) => (this.clip[k % n] ? toSlots(this.clip[k % n], barMeter(this.grid, lo + k)) : null));
     this.select({ anchor: lo, lo, hi }, { reveal: true });
     const m = hi - lo + 1;
     this.say(copied.length ? trn(m, "Chords and sections pasted into {n} bar.", "Chords and sections pasted into {n} bars.") : trn(m, "Chords pasted into {n} bar.", "Chords pasted into {n} bars."));
@@ -1010,17 +1087,28 @@ export class Editor {
     }
 
     const busy = !!player.busy || this.locked;
-    this.bpm.set(g.bpm || DEFAULT_BPM);
-    this.bpm.disable(busy);
-    const bpm = g.bpm || DEFAULT_BPM;
+    // The tempo, meter and first beat of the part at the playhead (3.4.0;
+    // the grid's own when it has one part).
+    const all = allParts(g);
+    const p = this.partNow;
+    const part = all[p];
+    const bpm = part.bpm || DEFAULT_BPM;
+    this.bpm.set(bpm);
     const hasBars = g.bars.length > 0;
     this.bpm.disable(busy || !hasBars);
     $("bpm-double").disabled = busy || !hasBars || bpm * 2 > BPM_RANGE[1];
     $("bpm-half").disabled = busy || !hasBars || bpm / 2 < BPM_RANGE[0];
-    if (document.activeElement !== this.meter) this.meter.value = g.meter;
+    if (document.activeElement !== this.meter) this.meter.value = part.meter;
     this.meter.disabled = busy;
-    this.anchor.set(g.firstBeat || 0);
+    this.anchor.set(p === 0 ? g.firstBeat || 0 : part.at);
     this.anchor.disable(busy);
+    // Which part they are of, when there are more.
+    const partLine = $("grid-part");
+    partLine.hidden = all.length < 2 || !hasBars;
+    if (!partLine.hidden) {
+      const first = p === 0 ? 0 : Math.max(0, g.bars.findIndex((t) => t >= part.at - 1e-6));
+      setText(partLine, tr("Part {n} of {total} of the grid, from bar {bar}: the tempo, the meter and the first beat here are this part's.", { n: p + 1, total: all.length, bar: barNumber(g, first) }));
+    }
     $("set-anchor").disabled = busy;
     $("clear-chords").disabled = busy || !g.chords.size;
 
@@ -1031,6 +1119,12 @@ export class Editor {
     this.bar.disable(!sel);
     $("bar-prev").disabled = busy || !has || (!!sel && sel.lo <= 0);
     $("bar-next").disabled = busy || !has || (!!sel && sel.hi >= g.bars.length - 1);
+    // No bar selected: as many boxes as the meter at the playhead has (a
+    // grid in parts may change it as the song plays).
+    if (!sel && this.slots.filter((x) => !x.hidden).length !== this.slotCount) {
+      this.loadInput();
+      this._labelSlots();
+    }
     for (const input of this.slots) input.disabled = !sel;
     this.note.disabled = !sel;
     $("chord-slots").classList.toggle("off", !sel);

@@ -268,7 +268,10 @@ fingerprint left unread).
 
 *Export for MuseScore* (2.8), in the same tab, writes the bars and chords as a chord chart
 in MusicXML, in the key of now, with a new line after *Bars per line* and at each
-section. The chart takes the details of the chart where MuseScore reads them for
+section. A grid in parts (3.4.0) is written with its changes: the time signature where the
+meter changes, the tempo where a part starts at another tempo, a bar shorter than its
+meter with as many beats as it has (2/4 for two beats of a 4/4), a bar longer, a stop,
+in its meter with a fermata on its last beat. The chart takes the details of the chart where MuseScore reads them for
 the frame at the top of the score: the title (`work-title`), the subtitle (`work-number`,
 which MuseScore shows as the subtitle when no movement number is given), the composer, the
 arranger and the lyricist (`creator`), the copyright (`rights`, at the foot of the first
@@ -434,7 +437,12 @@ open:
   (Python) does. Chords and bar numbers stay with their bars measured from it, so a bar
   that appears or vanishes at the start of the song shifts nothing. A song without a
   grid starts at 180 BPM as in EUTERIA (Python), once the first beat is set; *Detect
-  tempo* makes the grid from the tempo found (below).
+  tempo* makes the grid from the tempo found (below). In a grid in parts (3.4.0, below)
+  the fields are those of the part at the playhead, and a line under them says which
+  (*Part 2 of 3 of the grid, from bar 17*): its BPM, meter and first bar line are changed
+  there, the other parts stay where they are (the chords, sections and notes of each part
+  stay with its bars, counted from its first one). *Set first beat* in a later part moves
+  its bars so that one starts at the playhead, its first one by less than half a bar.
 - **The chords** (2.7: beat by beat): a bar has a field for each beat a chord may start on,
   four in 4/4, three in 3/4, two in 6/8 (beats 1 and 4), side by side over the timeline,
   each with the number of its beat while empty. A tap or a click on a bar in the chord lane
@@ -492,7 +500,10 @@ open:
   clear chord stays empty. Pressed again, it
   writes them again as they were found, in place of the chords changed or typed since:
   the song keeps what was found, so this is at once, on the phone too, and after a
-  change of tempo or first beat the chords go in the new bars. They are suggestions to check
+  change of tempo or first beat the chords go in the new bars. With the playhead past the
+  first bar (3.4.0) it reads *Detect chords from here* and writes them from the bar of the
+  playhead on, the bars before keeping theirs (those typed by hand too): the grid put right
+  from a point on, the chords found go in its bars from there. They are suggestions to check
   by ear: the model often writes a triad where a seventh is played (G for G7, Dm for
   Dm7), and the names are spelled in the key of the song.
 - **The chords follow the key**: with the song transposed (*Key*), the timeline and the
@@ -796,7 +807,30 @@ downbeats of the song with Beat This! (see *How the tempo detection works*) and 
 the grid from them: the tempo, the meter (4/4 or 3/4; two beats a bar become a 6/8) and
 the first beat, the first downbeat. Under the buttons come the tempo of the grid and its
 meter; a meter found wrong is changed there, and a first beat found wrong is put right with
-*Set first beat*. **Detect chords** finds the chords with BTC (see *How the chord recognition works*) and writes
+*Set first beat*.
+
+**The grid in parts** (3.4.0). A recording whose tempo or meter changes (a live one: the
+band speeds up or slows down, stops a little longer, plays half a bar more or a beat less;
+an interlude in 3/4 in a song in 4/4) gets a grid in parts, each with its own tempo, meter
+and first bar line, found from the beats and downbeats (see *How the tempo detection
+works*); a song whose beats are steady stays one part, as before. Where a part starts off
+the bar lines of the one before, the bar before it is irregular: what is left of a bar
+goes to the bar before when it is less than half a bar (a stop held longer: a long bar),
+else it is a bar of its own (two beats of a 4/4: a short bar); a long bar whose rest has no
+beat in it (a stop) takes it whole. A gold line in the bar numbers marks where a part
+starts, with its tempo (and meter, when it changes) beside the number when there is room.
+The message says how many times the tempo or the meter changes. **From the playhead**:
+with the playhead past the first bar the buttons read *Detect tempo from here* and
+*Detect chords from here*, their tips name the bar. *Detect tempo from here* keeps the grid
+before the playhead as it is (its bars, numbers, chords, sections and notes) and makes it
+again from the playhead on: a bar starts there, on the beat found nearest within a third
+of a beat, the tempo and meter are those of the music after it, and the changes further on
+are found again; what was kept by bar after the playhead goes to the new bar nearest in
+time. It is the help where the detection went wrong: in a passage where the model hears the
+downbeats every two beats, the playhead on the right downbeat makes it right from there.
+The two buttons stay separate: the tempo first, then the chords from the same point.
+Both are at once with a song analysed already (the beats and the chords found are kept), and
+*Undo* brings back what they replaced. **Detect chords** finds the chords with BTC (see *How the chord recognition works*) and writes
 them in the bars, finding the tempo first for a song without a grid. The song plays
 meanwhile; the band of the messages, under the transport, tells the progress with a bar, the grid and the chords wait for the end, and a separation started meanwhile waits too. The new grid replaces
 the one the song had (bars numbered from 1, chords kept with their bars) and is shown.
@@ -815,7 +849,10 @@ button with a metronome in the transport, between *Loop* and *Rec*, M on a compu
 only the click: the tempo and the bars of the song stay those of *Song analysis*. It clicks on the beats of the grid, each on the beat found in the
 song when there is one near it (*Detect tempo*), so it stays with a recording whose tempo
 moves, a live one above all, as one steady tempo would not; it follows the tempo set,
-the loop and every jump. Its first group, *Click*, has *On*/*Off*, its tempo in BPM, a
+the loop and every jump. In a grid in parts (3.4.0) each bar clicks with the beats of its
+own meter (as set for that meter); a bar longer than its meter, a stop, clicks its first
+beat and is silent until the next bar; a bar shorter clicks the beats it has. Its tempo
+field and the buttons per beat are those of the part at the playhead. Its first group, *Click*, has *On*/*Off*, its tempo in BPM, a
 button per beat of the bar and the *Volume* up to 200% (a slider on a computer, and the
 value, as for the tracks; 100% is as loud as the click was up to 0.10); the buttons per beat,
 for the meter of the grid: a click makes a beat an accent (a higher click), then
@@ -903,6 +940,13 @@ travel as files (for example over WhatsApp).
   model, where it ran (`backend`: the graphics card, or the processor when the card
   could not), how long it took (`seconds`) and the version of EUTERIA Web. *Detect BPM*
   makes the grid from it again.
+- **The grid in parts** (3.4.0): `music.grid_parts`, written only when the grid has more
+  than one part, lists the parts after the first (whose tempo, meter and anchor are
+  `bpm`, `time_signature` and `first_beat`, as always): `start` (seconds, its first bar
+  line), `bpm`, `time_signature`, and `hold: true` when the bar before it is the rest of a
+  stop. `beats` and `bars` are written in full as always, so a reader that knows nothing
+  of parts (EUTERIA Web before 3.4.0, EUTERIA Python) shows the same bars; the chords of a
+  bar are the slots of its own part's meter.
 - **The chords found**: `music.chord_recognition` keeps the chords BTC found, as
   `segments`: `[start, end, label, p]` (seconds, BTC's label as `A:min7`, `C` or `N`
   for no chord, the mean probability of that chord over the segment), with the model,
@@ -996,7 +1040,8 @@ the Firebase driver starts.
 `version` (1), `app`, `created`, `details` (those given of the details of the song, the
 title always), `duration` (seconds), `music` (as `manifest.music` has them: `bpm`,
 `time_signature`, `first_beat`, `beats`, `bars`, `bar_number_offset`, `chords`,
-`sections`; never `notes`). A file of 3.1 also has a `fingerprint` of the recording,
+`sections`, and since 3.4.0 `grid_parts` for a grid in parts; never `notes`). A grid in
+parts imported into a song without bars comes with its parts. A file of 3.1 also has a `fingerprint` of the recording,
 left unread since 3.2. A file of a newer version is refused, with the advice to update
 the app.
 - **The fine tuning** (2.18): `practice.transpose_cents`, written by EUTERIA Web when the
@@ -1253,8 +1298,48 @@ out. The tempo is 60/T; the meter is the number of beats between downbeats seen 
 often; the bars start at the beats whose number has the remainder most downbeats have,
 and the anchor is the one at or before the first downbeat. The 95th percentile of the
 distance of the beats from the line is kept as `drift_ms`: above 60 ms the app warns
-that the tempo varies. All the beats and downbeats are kept in the project, for a grid
-that could follow them.
+that the tempo varies. All the beats and downbeats are kept in the project.
+
+Since 3.4.0 the grid follows them, in parts (`tempoMap()` in `src/tempo.js`). The beats
+are numbered one after the other, each gap holding as many beats as it fits at the tempo
+there (a beat closer than two thirds of a beat to the one before, a subdivision found in a
+strummed intro, is left out); each downbeat takes the number of the beat it falls on. A
+part is a run of beats on one straight line, its bar lines every 3 or 4 of them (4/4 and
+3/4 in a song in either; a 6/8 keeps its own), starting on a downbeat. The parts chosen are
+those that cost least, by dynamic programming over the downbeats (where a part may start):
+a beat off its part's line costs its squared distance over 0.06 beat (up to 0.3 beat), a
+downbeat off the bar lines 3, a bar line without a downbeat 0.6, a part in another meter
+than the song's 10, a new part 14 (and 2 more when it starts off the bar lines, making a
+bar longer or shorter). A part has 4 bars at least (but the one from the playhead), a tempo
+within −15% and +18% of the song's; the first part answers for what comes before it too
+(its bars go on backwards). In the search a part spans 64 downbeats at most, so that a long
+recording is read at once (21 minutes in about a third of a second, against seven seconds
+unbounded); two parts one after the other on the same bar lines, in one meter, are then
+joined while one line costs less than two, so that a steady song of any length stays one
+part. A song whose beats stray from beat to beat by more than 0.08
+beat (their second differences; the model unsure, not a band changing tempo) stays one
+part, and so does a song whose best grid is one part on the straight line's bar lines: the
+same grid as before 3.4.0. From the playhead, only what comes after it is read, its tempo
+the reference; a bar starts at the playhead (on the beat found nearest), and the downbeats
+are taken as they stand to it only when the model keeps them in one other place of its
+bars all along (none on its first beat in the first two bars, four in five in one other
+place in the next sixteen); else they are the bar lines, so that a jump right after the
+playhead is found as a jump. A bar before a part whose rest has no beat found in it is the
+rest of a stop (`hold`).
+
+It was measured on songs made for it (`maketm.py` in the test folder: drums, bass, chords
+and a melody over a list of bars and stops, with the time of every bar line), from the beats
+the small model found in them: steady at 104 BPM, one part, every bar line within 0.02 beat
+(as before); 100 then 109 BPM, two parts, within 0.03 beat (before: 2.1 beats off); a slow
+drift from 100 to 107 BPM, six parts, within 0.07 beat (before: 2.1); 10 bars of 3/4 between
+16 and 16 of 4/4, three parts, the interlude in 3/4, within 0.03 beat (before: 2 beats, three
+bars missing); a bar of 3 beats and one of 5 in a 4/4, within 0.05 beat; a stop of 1.9 s,
+within 0.04 beat; half a bar more in a 4/4, where the model itself put the downbeats two
+beats off for three bars, those three bars off until *Detect tempo from here* on the right
+downbeat, then within 0.03 beat. On a live acoustic recording the grid went from one tempo
+(downbeats up to two beats off its bar lines) to eight parts that follow the band, the
+downbeats off only in the intro, in a passage where the model heard them every two beats,
+and in the final ritardando.
 
 The chain was tested in the browser with a stand-in model of the same inputs and
 outputs (an onset detector) on songs of known tempo, meter and first downbeat; the full
@@ -1523,7 +1608,8 @@ app writes (the stems in a project, the MP3 exports) stay as EUTERIA (Python) gi
   and an audio file imported as a project at once (3.2). Step 3: the community (3.3):
   searching it (only when asked), importing, publishing (open to everyone, with a sign-in:
   Google, or email and password), as on the record or as an arrangement; likes and reports.
-  Then band features.
+  The grid in parts, for live recordings, and the detection of tempo and chords from the
+  playhead (3.4). Then band features.
 
 ## Licence
 

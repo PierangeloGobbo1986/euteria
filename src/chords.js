@@ -27,7 +27,7 @@
 // (src/chordnames.js): Bb7 in F, A# nowhere but in sharp keys.
 
 import { keyFrom, nameChord } from "./chordnames.js";
-import { barLength, slotCount, slotTimes } from "./grid.js";
+import { barLength, barMeter, barShape, beatsPerBar, slotCount, slotTimes } from "./grid.js";
 
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const QUALITIES = ["min", "maj", "dim", "aug", "min6", "maj6", "min7", "minmaj7", "maj7", "7", "dim7", "hdim7", "sus2", "sus4"];
@@ -220,9 +220,10 @@ function barRuns(spans, unit, costs) {
   return runs;
 }
 
-// The chords of the bars of `grid` ({bars, beats, meter, bpm}) from the
-// segments, for the bars `want(i)` accepts: a Map bar index -> slots (src/grid.js),
-// the names spelled in the song's key.
+// The chords of the bars of `grid` ({bars, beats, meter, bpm, parts}) from
+// the segments, for the bars `want(i)` accepts: a Map bar index -> slots
+// (src/grid.js), the names spelled in the song's key; each bar on the slots
+// of its own meter (a grid in parts, 3.4.0).
 export function barChords(segments, grid, { duration = Infinity, want = () => true } = {}) {
   const out = new Map();
   const bars = grid.bars || [];
@@ -232,13 +233,17 @@ export function barChords(segments, grid, { duration = Infinity, want = () => tr
     const c = parseLabel(label);
     return c ? nameChord(c.pc, SUFFIX[c.quality], key) : "";
   };
-  const n = slotCount(grid.meter);
-  const costs = CHANGE[grid.meter] || CHANGE["4/4"];
   for (let i = 0; i < bars.length; i++) {
     if (!want(i)) continue;
+    const meter = barMeter(grid, i);
+    const n = slotCount(meter);
+    const costs = CHANGE[meter] || CHANGE["4/4"];
     const at = slotTimes(grid, i);
     const end = bars[i] + barLength(grid, i);
-    const unit = (end - bars[i]) / n;
+    // A slot's seconds: of a bar spread over its slots; of an irregular bar
+    // (a grid in parts), its part's beats.
+    const shape = grid.parts && grid.parts.length ? barShape(grid, i) : null;
+    const unit = shape && shape.irregular ? ((60 / shape.bpm) * beatsPerBar(meter)) / n : (end - bars[i]) / n;
     const spans = [];
     for (let j = 0; j < n; j++) {
       const a = at[j];

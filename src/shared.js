@@ -23,7 +23,7 @@
 // (how its sound rises, 50 times a second), no longer needed: it is left
 // unread.
 
-import { readGrid, musicFields, rebuildGrid, emptyGrid, beatsPerBar, nearestBar, chordsInMeter, slotCount } from "./grid.js";
+import { readGrid, musicFields, rebuildGrid, emptyGrid, beatsPerBar, nearestBar, chordsInBars, slotCount } from "./grid.js";
 import { DETAIL_FIELDS, creditOf } from "./musicxml.js";
 import { tr } from "./i18n.js";
 
@@ -81,9 +81,14 @@ export function readShared(text) {
 }
 
 // Whether the bars of a grid come at a steady tempo (every grid EUTERIA Web
-// makes): within 20 ms of those its tempo and first bar give.
+// makes): within 20 ms of those its tempo and first bar give; a grid in parts
+// (3.4.0), within 20 ms of those its parts give.
 function steady(grid) {
   if (!(grid.bpm > 0) || grid.bars.length < 2) return false;
+  if (grid.parts && grid.parts.length) {
+    const built = rebuildGrid({ ...emptyGrid(), bpm: grid.bpm, meter: grid.meter, firstBeat: grid.firstBeat, parts: grid.parts }, grid.bars[grid.bars.length - 1] + 1e-6);
+    return built.bars.length === grid.bars.length && grid.bars.every((t, i) => Math.abs(t - built.bars[i]) < 0.02);
+  }
   const period = (beatsPerBar(grid.meter) * 60) / grid.bpm;
   return grid.bars.every((t, i) => Math.abs(t - (grid.bars[0] + i * period)) < 0.02);
 }
@@ -137,12 +142,13 @@ export function pasteShared(shared, current, duration) {
     let grid;
     let built = false;
     if (steady(src)) {
-      grid = rebuildGrid({ ...emptyGrid(), bpm: src.bpm, meter: src.meter, firstBeat: src.firstBeat, offset: src.offset, chords: src.chords, sections: src.sections, beats: src.beats, bars: src.bars, notes: [] }, duration);
+      grid = rebuildGrid({ ...emptyGrid(), bpm: src.bpm, meter: src.meter, firstBeat: src.firstBeat, parts: src.parts || [], offset: src.offset, chords: src.chords, sections: src.sections, beats: src.beats, bars: src.bars, notes: [] }, duration);
       delete grid.shift;
+      delete grid.to;
       built = true;
     } else {
       const keep = (t) => t <= duration + 1e-6;
-      grid = { ...emptyGrid(), bpm: src.bpm, meter: src.meter, firstBeat: src.firstBeat, offset: src.offset, beats: src.beats.filter(keep), bars: src.bars.filter(keep), chords: src.chords, sections: src.sections };
+      grid = { ...emptyGrid(), bpm: src.bpm, meter: src.meter, firstBeat: src.firstBeat, parts: src.parts || [], offset: src.offset, beats: src.beats.filter(keep), bars: src.bars.filter(keep), chords: src.chords, sections: src.sections };
     }
     const base = { chords: grid.chords, sections: grid.sections };
     const fit = within(grid.chords, grid.sections, grid.bars.length);
@@ -150,8 +156,10 @@ export function pasteShared(shared, current, duration) {
   }
   const first = firstMarked(src);
   const k = first >= 0 && first < src.bars.length ? nearestBar(current.bars, src.bars[first]) - first : 0;
-  const chords = new Map();
-  for (const [i, slots] of chordsInMeter(src.chords, current.meter)) chords.set(i + k, slots);
+  // On the slots of the song's bars (their meters, in a grid in parts).
+  const shifted = new Map();
+  for (const [i, slots] of src.chords) shifted.set(i + k, slots);
+  const chords = chordsInBars(shifted, current);
   // The base keeps what falls before the first bar or past the last, so
   // that the arrows can bring it back.
   const base = { chords, sections: src.sections.map((s) => ({ ...s, lo: s.lo + k, hi: s.hi + k })) };
@@ -169,8 +177,10 @@ export function pasteShared(shared, current, duration) {
 // The chords and sections pasted (base) moved by `bars` bars (the chords and
 // the sections) and `beats` beats (the chords: a slot of the bar, a beat in
 // 4/4 and 3/4, half a bar in 6/8), within the `count` bars of a grid in
-// `meter`: {chords, sections}.
+// `meter` (3.4.0: or the meter of each bar, a function of its index, in a
+// grid in parts): {chords, sections}.
 export function shiftPaste(base, { bars = 0, beats = 0 }, count, meter) {
+  if (typeof meter === "function") return shiftByBar(base, { bars, beats }, count, meter);
   const n = slotCount(meter);
   const step = bars * n + beats;
   const chords = new Map();
@@ -182,6 +192,43 @@ export function shiftPaste(base, { bars = 0, beats = 0 }, count, meter) {
       const bar = Math.floor(at / n);
       const row = chords.get(bar) || new Array(n).fill("");
       const j = at - bar * n;
+      row[j] = row[j] ? `${row[j]} ${slots[s]}` : slots[s];
+      chords.set(bar, row);
+    }
+  }
+  const moved = base.sections.map((s) => ({ ...s, lo: s.lo + bars, hi: s.hi + bars }));
+  return within(chords, moved, count);
+}
+
+// shiftPaste() in a grid whose bars have their own meters: each chord a bar
+// on (in that bar, on its slot, or the last it has), then a slot at a time
+// along the bars' own slots.
+function shiftByBar(base, { bars, beats }, count, meterOf) {
+  const n = (i) => slotCount(meterOf(i));
+  const chords = new Map();
+  for (const [i, slots] of base.chords) {
+    for (let s = 0; s < slots.length; s++) {
+      if (!slots[s]) continue;
+      let bar = i + bars;
+      if (bar < 0 || bar >= count) continue;
+      let j = Math.min(s, n(bar) - 1);
+      for (let k = 0; k < Math.abs(beats) && bar >= 0 && bar < count; k++) {
+        if (beats > 0) {
+          j++;
+          if (j >= n(bar)) {
+            bar++;
+            j = 0;
+          }
+        } else {
+          j--;
+          if (j < 0) {
+            bar--;
+            if (bar >= 0) j = n(bar) - 1;
+          }
+        }
+      }
+      if (bar < 0 || bar >= count) continue;
+      const row = chords.get(bar) || new Array(n(bar)).fill("");
       row[j] = row[j] ? `${row[j]} ${slots[s]}` : slots[s];
       chords.set(bar, row);
     }

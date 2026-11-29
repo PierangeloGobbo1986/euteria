@@ -19,7 +19,7 @@ import { savedManifest, newProjectManifest, emptyProjectManifest, newProjectId, 
 import { recentSupported, listRecent, addRecent, removeRecent, recentFile, recentId, recentWritable, recentTrouble, within, dropOldRecent } from "../src/recent.js";
 import { settingsKey, practiceFromManifest, loadSettings, saveSettings, forgetSettings } from "../src/settings.js";
 import { TRACK_TITLES, STEM_NAMES, sliderToGain, gainToSlider, isTake, trackNameOf, TRACK_NAME_MAX } from "../src/project.js";
-import { readGrid, emptyGrid, applyGridEdits, extendGrid, newGrid, slotCount } from "../src/grid.js";
+import { readGrid, emptyGrid, applyGridEdits, extendGrid, newGrid, slotCount, allParts, partAt, barAt, barMeter, barNumber } from "../src/grid.js";
 import { detectHandheld } from "../src/device.js";
 import { h, fmtTime, fmtSize, fmtSigned, extensionOf, safeName, numberField, keyField, tunerField, confirmTap, icon, setIcon } from "./controls.js";
 import { countEvent, counted, toggleCounting } from "./counter.js";
@@ -30,8 +30,8 @@ import { Editor } from "./editor.js";
 import { SectionMenu } from "./sectionmenu.js";
 import { sectionIndexAt } from "../src/sections.js";
 import { SeparationFlow } from "./separate.js";
-import { TempoDetection, readAnalysis, hasBeats, hasChords } from "./detect.js";
-import { gridFromBeats } from "../src/tempo.js";
+import { TempoDetection, readAnalysis, hasBeats, hasChords, tempoSaid } from "./detect.js";
+import { tempoMap } from "../src/tempo.js";
 import { analysisJson, readShared, pasteShared, shiftPaste, isAnalysisFile, ANALYSIS_EXT } from "../src/shared.js";
 import { loadMetronome, saveMetronome, songDefaults, metronomeClicks, steadyClicks, clicksUntil, beatsPerBar, nextBeatKind, ACCENT, SILENT, COUNT_IN, MODES, MAX_BARS, VOLUME_MAX, BPM_MIN, BPM_MAX, SILENCE } from "../src/metronome.js";
 import { RecordingFlow } from "./recording.js";
@@ -57,6 +57,7 @@ const TAKE_ROW = 84; // the height of a take's row in the timeline (computer): i
 const LIVE_LANE = 30; // the phone's lane under the waveform, for the take being recorded
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const setAttr = (el, name, value) => el.getAttribute(name) !== value && el.setAttribute(name, value);
+const setText = (el, text) => el.textContent !== text && (el.textContent = text);
 // How to use the timeline, under it on the phone. A computer has it in
 // Shortcuts and in the tabs Bars and chords and Tracks (2.14): renderShortcuts().
 const HINTS = {
@@ -463,8 +464,8 @@ document.addEventListener("visibilitychange", () => {
 // steps go with it.
 
 const sameList = (a, b) => a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
-// The tempo, anchor and meter of a grid, which the metronome follows ("": no bars).
-const gridTempoKey = (g) => (g.bars.length > 0 && g.bpm > 0 ? `${g.bpm}|${g.bars[0]}|${g.meter}` : "");
+// The tempo, anchor and meter of a grid (and its parts, 3.4.0), which the metronome follows ("": no bars).
+const gridTempoKey = (g) => (g.bars.length > 0 && g.bpm > 0 ? `${g.bpm}|${g.bars[0]}|${g.meter}|${JSON.stringify(g.parts || [])}` : "");
 const GRID_FIELDS = ["chords", "sections", "notes", "grid", "numbers", "analysis"];
 const METRO_FIELD = /^metro(\.|$)/;
 const TRAINER_FIELD = /^trainer(\.|$)/;
@@ -540,7 +541,7 @@ function gridChanges(x, y) {
   if (!sameChords(x.chords, y.chords)) out.push("chords");
   if (JSON.stringify(x.sections) !== JSON.stringify(y.sections)) out.push("sections");
   if (JSON.stringify(x.notes || []) !== JSON.stringify(y.notes || [])) out.push("notes");
-  if (x.bpm !== y.bpm || x.meter !== y.meter || x.firstBeat !== y.firstBeat || !sameList(x.beats, y.beats) || !sameList(x.bars, y.bars)) out.push("grid");
+  if (x.bpm !== y.bpm || x.meter !== y.meter || x.firstBeat !== y.firstBeat || !sameList(x.beats, y.beats) || !sameList(x.bars, y.bars) || JSON.stringify(x.parts || []) !== JSON.stringify(y.parts || [])) out.push("grid");
   if (x.offset !== y.offset) out.push("numbers");
   return out;
 }
@@ -875,16 +876,17 @@ async function openSong(file, origin) {
 }
 
 // The tempo and chord detection of the open song (app/detect.js): kept with
-// it; tempo: the grid made from it in place of the song's; chords: the chords
-// found written in its bars. Returns how many bars got a chord.
-function applyDetection(analysis, fit, { tempo = false, chords = false } = {}) {
+// it; tempo: the grid made from it in place of the song's (from: from the
+// playhead on, 3.4.0); chords: the chords found written in its bars (from
+// bar `fromBar` on). Returns how many bars got a chord.
+function applyDetection(analysis, fit, { tempo = false, chords = false, from = null, fromBar = 0 } = {}) {
   if (!player.song) return 0;
   if (hasBeats(analysis) || hasChords(analysis)) {
     app.analysis = analysis;
     app.analysisInFile = false;
   }
-  if (tempo && fit) editor.detected(fit);
-  const written = chords ? editor.writeChords({ quiet: true }) : 0;
+  if (tempo && fit) editor.detected(fit, { from: from !== null });
+  const written = chords ? editor.writeChords({ quiet: true, from: fromBar }) : 0;
   rememberSettings();
   scheduleUi();
   return written;
@@ -919,10 +921,15 @@ const fmtBpm = (v) => (Number.isInteger(Math.round(v * 10) / 10) ? String(Math.r
 function metronomeClicksNow() {
   const g = app.grid;
   const until = clicksUntil(player.song ? player.song.duration : 0);
-  const pattern = metro.patterns[g.meter];
-  if (metroFollowing()) return metronomeClicks(g, hasBeats(app.analysis) ? app.analysis.beats : null, pattern, until);
-  return steadyClicks({ bpm: metro.bpm, meter: g.meter, anchor: songGrid() ? g.bars[0] : 0, until }, pattern);
+  // A grid in parts (3.4.0) may have bars of more than one meter: the
+  // pattern of each.
+  if (metroFollowing()) return metronomeClicks(g, hasBeats(app.analysis) ? app.analysis.beats : null, g.parts && g.parts.length ? metro.patterns : metro.patterns[g.meter], until);
+  return steadyClicks({ bpm: metro.bpm, meter: g.meter, anchor: songGrid() ? g.bars[0] : 0, until }, metro.patterns[g.meter]);
 }
+
+// The part of the grid at the playhead ({bpm, meter}; the grid's own when it
+// has one part).
+const partNow = () => allParts(app.grid)[app.grid.parts && app.grid.parts.length ? partAt(app.grid, player.position) : 0];
 
 function pushMetronome(clicks) {
   // The count-in is heard with the metronome on; the clicks of the song only in "Whole song".
@@ -950,7 +957,7 @@ function toggleMetronome() {
 // Its own tempo: the click alone changes (the grid stays); the tempo of the
 // song again follows it.
 function setMetroBpm(v) {
-  if (songGrid() && fmtBpm(v) === fmtBpm(app.grid.bpm)) metroFollow = true;
+  if (songGrid() && fmtBpm(v) === fmtBpm(partNow().bpm)) metroFollow = true;
   else {
     metroFollow = false;
     metro.bpm = v;
@@ -996,7 +1003,7 @@ function wireMetronome() {
   $("metro-beats").addEventListener("click", (e) => {
     const b = e.target.closest("button.beat");
     if (!b) return;
-    const meter = app.grid.meter;
+    const meter = partNow().meter;
     const p = metro.patterns[meter].slice();
     const i = +b.dataset.i;
     p[i] = nextBeatKind(p[i]);
@@ -1059,7 +1066,6 @@ function relabelMetronome() {
 // The controls as the settings and the song are now.
 function renderMetronome() {
   const song = player.song;
-  const g = app.grid;
   const off = !song;
   const lit = metro.on && !!song;
   for (const b of [$("metro-on"), $("metro-quick")]) {
@@ -1070,14 +1076,16 @@ function renderMetronome() {
   const state = lit ? tr("On") : tr("Off");
   if ($("metro-state").textContent !== state) $("metro-state").textContent = state;
   $("metro").classList.toggle("off", !metro.on);
-  // Its tempo: the song's while it follows it; its own, with the way back.
+  // Its tempo: the song's while it follows it (that of the part at the
+  // playhead, in a grid in parts); its own, with the way back.
   const following = metroFollowing();
-  metroFields.bpm.set(following ? g.bpm : metro.bpm);
+  const part = partNow();
+  metroFields.bpm.set(following ? part.bpm : metro.bpm);
   metroFields.bpm.disable(off);
   const back = $("metro-follow");
   back.hidden = !songGrid() || following;
   if (!back.hidden) {
-    const title = tr("Back to the tempo of the song: {bpm} BPM", { bpm: fmtBpm(g.bpm) });
+    const title = tr("Back to the tempo of the song: {bpm} BPM", { bpm: fmtBpm(part.bpm) });
     setAttr(back, "title", title);
     setAttr(back, "aria-label", title);
   }
@@ -1087,10 +1095,10 @@ function renderMetronome() {
     if (+metroSlider.value !== metro.volume) metroSlider.value = String(metro.volume);
     metroSlider.disabled = off;
   }
-  // One button per beat of the bar.
+  // One button per beat of the bar (of the part at the playhead).
   const beats = $("metro-beats");
-  const n = beatsPerBar(g.meter);
-  const pattern = metro.patterns[g.meter] || [];
+  const n = beatsPerBar(part.meter);
+  const pattern = metro.patterns[part.meter] || [];
   if (beats.children.length !== n) {
     beats.textContent = "";
     for (let i = 0; i < n; i++) beats.append(h("button", { type: "button", class: "small beat", "data-i": String(i) }, String(i + 1)));
@@ -1166,11 +1174,10 @@ function renderMetronome() {
 // grid's tempo: 120 BPM played at 80% is 96 BPM.
 function renderTempoFound() {
   const line = $("tempo-bpm");
-  const g = app.grid;
   const show = songGrid() && player.rate !== 1;
   line.hidden = !show;
   if (!show) return;
-  const text = tr("{bpm} BPM at this speed", { bpm: fmtBpm(g.bpm * player.rate) });
+  const text = tr("{bpm} BPM at this speed", { bpm: fmtBpm(partNow().bpm * player.rate) });
   if (line.textContent !== text) line.textContent = text;
 }
 
@@ -1439,30 +1446,45 @@ function detectionFinished() {
   if (song && song === player.song && !editor.on) editor.setOn(true);
 }
 
-// The grid from the beats a song kept: true if there was one to make.
-function storedTempo() {
+// Where Detect tempo and Detect chords start (3.4.0): the playhead, once it
+// is past the first bar of a song with a grid (what comes before it stays);
+// else the whole song. null: the whole song; for the chords, the bar there.
+function detectFrom() {
+  const g = app.grid;
+  if (!player.song || g.bars.length < 2) return null;
+  const t = player.position;
+  return t >= g.bars[1] - 1e-6 && t < player.song.duration ? t : null;
+}
+const chordsFrom = () => (detectFrom() === null ? 0 : Math.max(0, barAt(app.grid, player.position)));
+// The number of the bar at time t.
+const barNumberAt = (t) => barNumber(app.grid, Math.max(0, barAt(app.grid, t)));
+
+// The grid from the beats a song kept (from the playhead `from` on, or the
+// whole song): true if there was one to make.
+function storedTempo(from = null) {
   const a = app.analysis;
-  const fit = gridFromBeats(a.beats, a.downbeats || [], player.song.duration);
+  const fit = tempoMap(a.beats, a.downbeats || [], player.song.duration, { from });
   if (!fit) {
-    notice(tr("No steady beat found in this song: Bars and Chords works by hand."), "", 6000);
+    notice(from === null ? tr("No steady beat found in this song: Bars and Chords works by hand.") : tr("No steady beat found from here on: Bars and Chords works by hand."), "", 6000);
     return false;
   }
   const on = editor.on;
-  editor.detected(fit);
+  editor.detected(fit, { from: from !== null });
   if (on) editor.setOn(true);
-  notice(tr("The grid of the tempo found: {bpm} BPM in {meter}.", { bpm: fit.bpm.toFixed(1), meter: fit.meter }), "ok", 6000);
+  notice(tempoSaid(fit, from === null ? null : barAt(app.grid, fit.anchor + 1e-6), app.grid, { kept: true }), "ok", 8000);
   return true;
 }
 
 function findTempo() {
   if (!player.song || detection.running) return;
+  const from = detectFrom();
   if (hasBeats(app.analysis)) {
-    storedTempo();
+    storedTempo(from);
     rememberSettings();
     scheduleUi();
     return;
   }
-  startDetection({ tempo: true });
+  startDetection({ tempo: true, from });
 }
 
 function findChords() {
@@ -1470,14 +1492,15 @@ function findChords() {
   let grid = app.grid.bars.length > 0;
   if (!grid && hasBeats(app.analysis)) grid = storedTempo();
   if (!grid && hasBeats(app.analysis)) return;
+  const fromBar = grid ? chordsFrom() : 0;
   if (grid && hasChords(app.analysis)) {
-    const n = editor.writeChords();
-    if (!editor.on) notice(n ? trn(n, "Chord found in {n} bar: check it by ear.", "Chords found in {n} bars: check them by ear.") : tr("No chords found in this song."), "ok", 6000);
+    const n = editor.writeChords({ from: fromBar });
+    if (!editor.on) notice(editor.chordsSaid(n, fromBar), "ok", 6000);
     rememberSettings();
     scheduleUi();
     return;
   }
-  startDetection({ tempo: !grid, chords: !hasChords(app.analysis), write: true });
+  startDetection({ tempo: !grid, chords: !hasChords(app.analysis), write: true, fromBar });
 }
 
 // Whose MP3 exports are listed: the song open, as its entry in the library,
@@ -3219,7 +3242,8 @@ function shiftImport(bars, beats) {
   steps.flush();
   p.bars += bars;
   p.beats += beats;
-  const { chords, sections } = shiftPaste(p.base, p, app.grid.bars.length, app.grid.meter);
+  const g = app.grid;
+  const { chords, sections } = shiftPaste(p.base, p, g.bars.length, g.parts && g.parts.length ? (i) => barMeter(g, i) : g.meter);
   const said = shiftSaid(p);
   const apply = () => editor.shifted(chords, sections, said);
   if (steps.undos.length === p.depth) steps.extend(apply);
@@ -4453,6 +4477,13 @@ function updateUi() {
   const findChordsBtn = $("find-chords");
   findChordsBtn.hidden = phone || !song || !ownAudio() || !(detection.supported || (hasChords(app.analysis) && (app.grid.bars.length > 0 || hasBeats(app.analysis))));
   findChordsBtn.disabled = !song || locked || detection.running;
+  // 3.4.0: from the playhead, once it is past the first bar.
+  const here = !!song && detectFrom() !== null;
+  const barHere = here ? barNumberAt(player.position) : 0;
+  setText(findBpm, here ? tr("Detect tempo from here") : tr("Detect tempo"));
+  setAttr(findBpm, "title", here ? tr("Find the tempo from bar {bar} on: the grid before it stays as it is", { bar: barHere }) : tr("Find the tempo of the song and make the grid of its bars"));
+  setText(findChordsBtn, here ? tr("Detect chords from here") : tr("Detect chords"));
+  setAttr(findChordsBtn, "title", here ? tr("Find the chords from bar {bar} on: the bars before it keep theirs", { bar: barHere }) : tr("Find the chords of the song and write them in the bars"));
   // The chords follow the key: shown, and typed, in the key of now.
   app.timeline.setChordShift(player.semitones);
   editor.setShift(player.semitones);

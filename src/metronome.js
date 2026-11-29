@@ -28,7 +28,7 @@
 // off (when on: clicks for 4 bars, then 2 silent, not at random):
 // songDefaults().
 
-import { METERS } from "./grid.js";
+import { METERS, barMeter, barShape, allParts } from "./grid.js";
 
 const KEY = "euteria-metronome";
 // The settings' version: what a silent bar silences was kept from 2.0 on (by
@@ -136,11 +136,15 @@ export const clicksUntil = (duration) => (+duration > 0 ? +duration : 0) + AFTER
 // (`found`, seconds, or null) and the pattern of the meter (one kind per beat
 // of the bar), up to `until` seconds: {times (seconds), kinds, firsts (1: the
 // first beat of a bar), bar (seconds of a bar)}, or null for a grid without
-// beats. Past its last beat the grid goes on at its tempo.
+// beats. Past its last beat the grid goes on at its tempo. A grid in parts
+// (3.4.0): `pattern` may be {meter: pattern}, each bar clicked with its
+// meter's; a bar longer than its meter (a stop) clicks its first beat and is
+// silent until the next bar, one shorter clicks the beats it has.
 export function metronomeClicks(grid, found, pattern, until = 0) {
   const beats = grid && grid.beats ? grid.beats : [];
   const bars = grid && grid.bars ? grid.bars : [];
   if (beats.length < 2) return null;
+  if (grid.parts && grid.parts.length) return partClicks(grid, found, pattern, until);
   const perBar = beatsPerBar(grid.meter);
   const period = grid.bpm > 0 ? 60 / grid.bpm : (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
   const kinds = patternFor(grid.meter, pattern);
@@ -176,6 +180,87 @@ export function metronomeClicks(grid, found, pattern, until = 0) {
   // In order, should a beat found have moved past its neighbour.
   for (let i = 1; i < n; i++) if (times[i] <= times[i - 1]) times[i] = times[i - 1] + 1e-4;
   return { times, kinds: kindOf, firsts, bar: perBar * period };
+}
+
+// The clicks of a grid in parts (metronomeClicks()).
+function partClicks(grid, found, pattern, until) {
+  const { beats, bars } = grid;
+  const kindsOf = (meter) => patternFor(meter, Array.isArray(pattern) ? (meter === grid.meter ? pattern : null) : pattern && pattern[meter]);
+  const all = allParts(grid);
+  const first = all[0];
+  const last = all[all.length - 1];
+  const period0 = 60 / first.bpm;
+  const per0 = beatsPerBar(first.meter);
+  const periodEnd = 60 / last.bpm;
+  const perEnd = beatsPerBar(last.meter);
+  const ref = bars.length ? bars[0] : beats[0];
+  const place0 = (t) => (((Math.round((t - ref) / period0) % per0) + per0) % per0);
+  const hits = Array.isArray(found) && found.length ? found : null;
+  // Each beat of the grid: its bar and its place in it.
+  const list = [];
+  let j = -1;
+  let pos = 0;
+  for (const t of beats) {
+    let moved = false;
+    while (j + 1 < bars.length && bars[j + 1] <= t + 1e-6) {
+      j++;
+      moved = true;
+    }
+    if (j < 0) {
+      const p = place0(t);
+      list.push({ t, kind: kindsOf(first.meter)[p], first: p === 0, snap: true });
+      continue;
+    }
+    pos = moved ? 0 : pos + 1;
+    const meter = barMeter(grid, j);
+    const kinds = kindsOf(meter);
+    const shape = barShape(grid, j);
+    const kind = shape.irregular === "long" && pos > 0 ? SILENT : pos < kinds.length ? kinds[pos] : SILENT;
+    list.push({ t, kind, first: pos === 0, snap: true, meter, pos });
+  }
+  // Two bars before the song (the count-in), and past its last beat at the
+  // last part's tempo.
+  const lead = [];
+  for (let k = 2 * per0; k >= 1; k--) {
+    const t = beats[0] - k * period0;
+    const p = place0(t);
+    lead.push({ t, kind: kindsOf(first.meter)[p], first: p === 0, snap: false });
+  }
+  const after = [];
+  const end = list[list.length - 1];
+  let p = end.pos === undefined ? place0(end.t) : end.pos;
+  for (let k = 1; end.t + k * periodEnd <= until; k++) {
+    p = (p + 1) % perEnd;
+    after.push({ t: end.t + k * periodEnd, kind: kindsOf(last.meter)[p], first: p === 0, snap: false });
+  }
+  const every = lead.concat(list, after);
+  const n = every.length;
+  const times = new Float64Array(n);
+  const kindOf = new Uint8Array(n);
+  const firsts = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const c = every[i];
+    let t = c.t;
+    if (hits && c.snap) {
+      const tol = 0.3 * (60 / all[partIndex(grid, t)].bpm);
+      const q = lowerBound(hits, t);
+      let best = null;
+      for (const x of [q - 1, q]) if (x >= 0 && x < hits.length && Math.abs(hits[x] - t) < tol && (best === null || Math.abs(hits[x] - t) < Math.abs(best - t))) best = hits[x];
+      if (best !== null) t = best;
+    }
+    times[i] = t;
+    kindOf[i] = c.kind;
+    firsts[i] = c.first ? 1 : 0;
+  }
+  for (let i = 1; i < n; i++) if (times[i] <= times[i - 1]) times[i] = times[i - 1] + 1e-4;
+  return { times, kinds: kindOf, firsts, bar: per0 * period0 };
+}
+
+// Index in allParts() of the part of time t.
+function partIndex(grid, t) {
+  let p = 0;
+  grid.parts.forEach((x, k) => t >= x.at - 1e-6 && (p = k + 1));
+  return p;
 }
 
 // Steady clicks at `bpm`, a bar starting at `anchor` (seconds), from two bars

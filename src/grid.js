@@ -9,9 +9,25 @@
 // saved before EUTERIA Web 2.7.0 has one text a bar ("C G"): its chords are
 // spread over the bar, two on beats 1 and 3 (spread()). The grid is edited
 // here too: rebuilt from its anchor (the first beat of a bar), tempo and meter.
+//
+// The grid in parts (3.4.0): a song whose tempo or meter changes (a live
+// recording, an interlude in 3/4, a stop) has, after its first part (its
+// tempo, meter and anchor: bpm, meter, firstBeat, going both ways), the
+// others in `parts`: [{at (seconds: its first bar line), bpm, meter, hold}],
+// in order, each from its first bar line up to the next one's. Where a part
+// starts off the bar lines of the one before, the bar before it is longer
+// or shorter: what is left of a bar there goes to the bar before it when it
+// is less than half a bar (a stop held a little longer), else it is a bar
+// of its own (a bar of two beats); hold: the bar before is the rest of a
+// stop, held with the one before it. Such a bar is irregular (barShape()):
+// its beats are those of its part's tempo, the last one longer or the bar
+// cut short. The chords of a bar are the slots of its own part's meter. In
+// manifest.music the parts are grid_parts: [{start, bpm, time_signature,
+// hold}]; the beats and the bars, as always, every one of them (a reader
+// that knows nothing of parts has the grid all the same).
 
-import { readSections, sectionsFields, shiftSections } from "./sections.js";
-import { readNotes, notesFields, shiftNotes } from "./notes.js";
+import { readSections, sectionsFields } from "./sections.js";
+import { readNotes, notesFields } from "./notes.js";
 
 const METER_BEATS = { "4/4": 4, "3/4": 3, "6/8": 6 };
 export const METERS = Object.keys(METER_BEATS);
@@ -25,8 +41,9 @@ export const BPM_RANGE = [20, 400];
 export const DEFAULT_BPM = 180; // EUTERIA (Python), for a song without one
 
 // build_grid() of EUTERIA (Python): beats from `anchor` at `bpm`, both ways,
-// and a bar every `meter` beats, within the song.
-function buildGrid(anchor, bpm, meter, duration) {
+// and a bar every `meter` beats, within the song (3.4.0: up to the first of
+// `parts`, then each part from its first bar line up to the next).
+function buildGrid(anchor, bpm, meter, duration, parts = []) {
   if (!(bpm > 0) || !(duration > 0)) return { beats: [], bars: [] };
   const perBar = METER_BEATS[meter] || 4;
   const period = 60 / bpm;
@@ -42,7 +59,98 @@ function buildGrid(anchor, bpm, meter, duration) {
     const t = first + i * barPeriod;
     if (t >= 0 && t <= duration) bars.push(t);
   }
-  return { beats, bars };
+  if (!parts || !parts.length) return { beats, bars };
+  // The first part up to the second, then the others.
+  const out = { beats: [], bars: [] };
+  const list = [{ at: first, bpm, meter, beats, bars }, ...parts];
+  for (let p = 0; p < list.length; p++) {
+    const P = list[p];
+    const T = 60 / P.bpm;
+    const B = (METER_BEATS[P.meter] || 4) * T;
+    const next = list[p + 1];
+    const end = next ? next.at - 0.25 * T : duration + 1e-9;
+    let pb;
+    let pk;
+    if (p === 0) {
+      pb = bars.filter((t) => t < end);
+      pk = beats.filter((t) => t < end);
+    } else {
+      pb = [];
+      pk = [];
+      for (let i = 0; P.at + i * B <= Math.min(end, duration) + 1e-9; i++) pb.push(P.at + i * B);
+      for (let i = 0; P.at + i * T <= Math.min(end, duration) + 1e-9; i++) pk.push(P.at + i * T);
+    }
+    // What is left of a bar before the next part: to the bar before it when
+    // less than half a bar, or the rest of a stop; else a bar of its own.
+    if (next && pb.length > 1) {
+      const left = next.at - pb[pb.length - 1];
+      if (left < B / 2 - 0.25 * T || next.hold) pb.pop();
+    }
+    out.bars.push(...pb);
+    out.beats.push(...pk);
+  }
+  return out;
+}
+
+// The parts of a grid read or edited: in order, each starting at least a
+// bar after the one before and within the song, with a tempo and a meter.
+// [] for none.
+function cleanParts(list, grid, duration) {
+  if (!Array.isArray(list) || !(grid.bpm > 0)) return [];
+  const out = [];
+  let prev = { at: +grid.firstBeat || 0, bpm: grid.bpm, meter: grid.meter };
+  for (const x of [...list].sort((a, b) => +(a && a.at) - +(b && b.at))) {
+    if (!x || typeof x !== "object") continue;
+    const at = +x.at;
+    const bpm = +x.bpm;
+    const meter = METER_BEATS[x.meter] ? x.meter : null;
+    if (!Number.isFinite(at) || !(bpm >= BPM_RANGE[0] && bpm <= BPM_RANGE[1]) || !meter) continue;
+    if (!(at > 0.25) || at >= duration) continue;
+    // A bar after the start of the part before (the first part goes back
+    // from its anchor: any time in the song).
+    if (out.length && at < prev.at + (beatsPerBar(prev.meter) * 60) / prev.bpm - 1e-6) continue;
+    const part = { at, bpm, meter, ...(x.hold ? { hold: true } : {}) };
+    out.push(part);
+    prev = part;
+  }
+  return out;
+}
+
+// Every part of a grid, the first one too ({at: its anchor, first: true}).
+export const allParts = (grid) => [{ at: +grid.firstBeat || 0, bpm: grid.bpm, meter: grid.meter, first: true }, ...(grid.parts || [])];
+
+// Index in allParts() of the part of time t (the first one before the
+// second starts).
+export function partAt(grid, t) {
+  const parts = grid.parts || [];
+  let p = 0;
+  for (let k = 0; k < parts.length; k++) if (t >= parts[k].at - 1e-6) p = k + 1;
+  return p;
+}
+
+// The part of bar i (its index in allParts()).
+export const barPart = (grid, i) => (grid.parts && grid.parts.length && i >= 0 && i < grid.bars.length ? partAt(grid, grid.bars[i]) : 0);
+
+// The meter of bar i: its part's.
+export function barMeter(grid, i) {
+  const p = barPart(grid, i);
+  return p ? grid.parts[p - 1].meter : grid.meter;
+}
+
+// The slots of bar i: as many as its meter has.
+export const barSlotCount = (grid, i) => slotCount(barMeter(grid, i));
+
+// Bar i as its part makes it: {meter, bpm, beats (how many beats long it is,
+// at its part's tempo), irregular ("long": longer than its meter by more
+// than half a beat, a stop held; "short": shorter; null)}.
+export function barShape(grid, i) {
+  const all = allParts(grid);
+  const part = all[barPart(grid, i)] || all[0];
+  const T = part.bpm > 0 ? 60 / part.bpm : 0.5;
+  const per = beatsPerBar(part.meter);
+  const beats = T ? barLength(grid, i) / T : per;
+  const irregular = !(grid.parts && grid.parts.length) || Math.abs(beats - per) <= 0.5 ? null : beats > per ? "long" : "short";
+  return { meter: part.meter, bpm: part.bpm, beats, irregular };
 }
 
 const times = (list, duration) =>
@@ -105,14 +213,17 @@ export function toSlots(value, meter) {
 }
 
 // The chords of a project, or of the edits kept in this browser ({bar index:
-// slots, or a text}), as the slots of `meter`: Map(bar index -> slots).
+// slots, or a text}), as the slots of `meter` (a function of the bar's
+// index, in a grid in parts): Map(bar index -> slots).
 function readChords(fields, meter) {
   const chords = new Map();
   if (!fields || typeof fields !== "object") return chords;
+  const meterOf = typeof meter === "function" ? meter : () => meter;
   for (const [k, v] of Object.entries(fields)) {
     if (!/^-?\d+$/.test(String(k).trim())) continue;
-    const slots = toSlots(v, meter);
-    if (slots) chords.set(parseInt(k, 10), slots);
+    const i = parseInt(k, 10);
+    const slots = toSlots(v, meterOf(i));
+    if (slots) chords.set(i, slots);
   }
   return chords;
 }
@@ -127,6 +238,17 @@ export function chordsInMeter(chords, meter) {
   return out;
 }
 
+// The chords on the slots of the meter of their bars (a grid in parts).
+export function chordsInBars(chords, grid) {
+  if (!grid.parts || !grid.parts.length) return chordsInMeter(chords, grid.meter);
+  const out = new Map();
+  for (const [i, slots] of chords) {
+    const s = toSlots(slots, barMeter(grid, i));
+    if (s) out.set(i, s);
+  }
+  return out;
+}
+
 // Every chord text of the chords (for the key they are in).
 export function chordTexts(chords) {
   const out = [];
@@ -135,26 +257,32 @@ export function chordTexts(chords) {
 }
 
 // The grid of a project (an audio file has none): {beats, bars, offset,
-// chords: Map(bar index -> slots), sections, notes (2.21), meter, bpm, firstBeat}. The
-// saved beats and bars are the grid; a project saved without them has none.
+// chords: Map(bar index -> slots), sections, notes (2.21), meter, bpm,
+// firstBeat, parts (3.4.0)}. The saved beats and bars are the grid; a project
+// saved without them has none.
 export function readGrid(manifest, duration) {
   const m = (manifest && manifest.music) || {};
   const meter = METER_BEATS[m.time_signature] ? m.time_signature : "4/4";
   const offset = Number.isInteger(+m.bar_number_offset) ? +m.bar_number_offset : 0;
-  return {
+  const grid = {
     beats: times(m.beats, duration),
     bars: times(m.bars, duration),
     offset,
-    chords: readChords(m.chords, meter),
+    chords: new Map(),
     sections: readSections(m.sections),
     notes: readNotes(m.notes),
     meter,
     bpm: +m.bpm > 0 ? +m.bpm : null,
     firstBeat: +m.first_beat >= 0 ? +m.first_beat : 0,
+    parts: [],
   };
+  const saved = Array.isArray(m.grid_parts) ? m.grid_parts.map((x) => x && { at: x.start, bpm: x.bpm, meter: x.time_signature, hold: x.hold === true }) : [];
+  grid.parts = cleanParts(saved, grid, Number.isFinite(duration) ? duration : Infinity);
+  grid.chords = readChords(m.chords, grid.parts.length ? (i) => barMeter(grid, i) : meter);
+  return grid;
 }
 
-export const emptyGrid = () => ({ beats: [], bars: [], offset: 0, chords: new Map(), sections: [], notes: [], meter: "4/4", bpm: null, firstBeat: 0 });
+export const emptyGrid = () => ({ beats: [], bars: [], offset: 0, chords: new Map(), sections: [], notes: [], meter: "4/4", bpm: null, firstBeat: 0, parts: [] });
 
 // Index of the bar starting nearest to `t` (-1 without bars).
 export function nearestBar(bars, t) {
@@ -169,23 +297,109 @@ export function nearestBar(bars, t) {
   return lo > 0 && t - bars[lo - 1] < bars[lo] - t ? lo - 1 : lo;
 }
 
+// What is kept by bar (the chords, the sections, the notes) moved to the
+// bars of `next` by `to` (old index -> new index, or null: that bar is
+// gone): the chords on the slots of their new bars' meter.
+function moveByBar(old, next, to) {
+  const chords = new Map();
+  for (const [i, slots] of old.chords) {
+    const j = to(i);
+    if (j === null || chords.has(j)) continue;
+    const s = toSlots(slots, barMeter(next, j));
+    if (s) chords.set(j, s);
+  }
+  const range = (list, make) => {
+    const out = [];
+    for (const x of list || []) {
+      let lo = to(x.lo);
+      let hi = to(x.hi);
+      // A bar gone at an end: the nearest one kept inside.
+      for (let i = x.lo + 1; lo === null && i <= x.hi; i++) lo = to(i);
+      for (let i = x.hi - 1; hi === null && i >= x.lo; i--) hi = to(i);
+      if (lo === null || hi === null || hi < 0 || hi < lo) continue;
+      out.push({ ...x, lo: Math.max(0, lo), hi });
+    }
+    return make(out);
+  };
+  return {
+    chords,
+    sections: range(old.sections, (l) => readSections(sectionsFields(l))),
+    notes: range(old.notes, (l) => readNotes(notesFields(l))),
+  };
+}
+
+// The first bar of each part of a grid (indexes of grid.bars; the first part
+// from its first bar, 0).
+function partStarts(grid) {
+  const out = [0];
+  for (const p of grid.parts || []) out.push(Math.max(0, nearestBar(grid.bars, p.at)));
+  return out;
+}
+
 // The grid rebuilt from its anchor, tempo and meter (fields `firstBeat`,
-// `bpm`, `meter` already changed): a new grid. The chords (and the
-// sections) stay with the bars they belong to, measured at the anchor, so
-// that a bar appearing or vanishing at the start of the song (the anchor
-// moved by a few hundredths, the tempo changed) shifts nothing; with another
-// meter they move to its slots.
+// `bpm`, `meter` already changed; in a grid in parts, those of part `part`
+// in `parts`, 3.4.0): a new grid. The chords (and the sections) stay with the
+// bars they belong to, measured at the anchor, so that a bar appearing or
+// vanishing at the start of the song (the anchor moved by a few hundredths,
+// the tempo changed) shifts nothing; with another meter they move to its
+// slots. In a grid in parts, those of each part stay with its bars, counted
+// from its first bar (the first part's, from the anchor); those of the bars
+// a part no longer has go. `to`: old index -> new index (or null).
 export function rebuildGrid(old, duration) {
-  const { beats, bars } = buildGrid(old.firstBeat, old.bpm, old.meter, duration);
+  const parts = cleanParts(old.parts || [], old, duration);
+  const { beats, bars } = buildGrid(old.firstBeat, old.bpm, old.meter, duration, parts);
+  const next = { ...old, beats, bars, parts };
   let shift = 0;
   const before = nearestBar(old.bars, old.firstBeat);
   const after = nearestBar(bars, old.firstBeat);
   if (before >= 0 && after >= 0) shift = after - before;
-  const chords = new Map();
-  for (const [i, slots] of chordsInMeter(old.chords, old.meter)) chords.set(i + shift, slots);
-  const sections = shiftSections(old.sections, shift);
-  const notes = shiftNotes(old.notes, shift);
-  return { ...old, beats, bars, chords, sections, notes, offset: old.offset - shift, shift };
+  let to;
+  if (!parts.length && !(old.parts && old.parts.length)) to = (i) => i + shift;
+  else {
+    // Each old bar in the part of its time (the parts as they are now), its
+    // place in it kept.
+    const was = partStarts({ ...old, parts });
+    const now = partStarts(next);
+    const count = parts.length + 1;
+    to = (i) => {
+      const t = i >= 0 && i < old.bars.length ? old.bars[i] : null;
+      const p = t === null ? (i < 0 ? 0 : count - 1) : partAt(next, t);
+      const j = p === 0 ? i + shift : now[p] + (i - was[p]);
+      const end = p + 1 < count ? now[p + 1] : Infinity;
+      return j < (p === 0 ? -Infinity : now[p]) || j >= end ? null : j;
+    };
+  }
+  const moved = moveByBar(old, next, to);
+  return { ...next, ...moved, offset: old.offset - shift, shift, to };
+}
+
+// "Detect tempo from here" (3.4.0): the grid as it is up to `from` (the
+// playhead on a beat: map.anchor), and from there on the parts of `map`
+// (src/tempo.js tempoMap() {bpm, meter, anchor, parts}). The bars before stay
+// (their numbers, chords, sections and notes); what was kept by bar after it
+// goes to the new bar nearest in time.
+export function spliceGrid(old, map, duration) {
+  const from = map.anchor;
+  // The parts that start before it, but one less than a bar before it (it
+  // takes that one's place).
+  const kept = (old.parts || []).filter((p) => p.at < from);
+  while (kept.length && from < kept[kept.length - 1].at + (beatsPerBar(kept[kept.length - 1].meter) * 60) / kept[kept.length - 1].bpm) kept.pop();
+  const parts = cleanParts([...kept, { at: from, bpm: map.bpm, meter: map.meter }, ...(map.parts || [])], old, duration);
+  const { beats, bars } = buildGrid(old.firstBeat, old.bpm, old.meter, duration, parts);
+  const next = { ...old, beats, bars, parts };
+  // Each new bar takes what the old bar nearest in time had, the nearest one
+  // when two would come to it.
+  const near = new Map();
+  for (let i = 0; i < old.bars.length; i++) {
+    const j = nearestBar(bars, old.bars[i]);
+    if (j < 0) continue;
+    const d = Math.abs(bars[j] - old.bars[i]);
+    const had = near.get(j);
+    if (!had || d < had.d) near.set(j, { i, d });
+  }
+  const back = new Map([...near].map(([j, { i }]) => [i, j]));
+  const to = (i) => (back.has(i) ? back.get(i) : null);
+  return { ...next, ...moveByBar(old, next, to), to };
 }
 
 // The grid fitted to a song that grew (a take recorded past its end: it goes
@@ -194,8 +408,10 @@ export function rebuildGrid(old, duration) {
 // changes.
 export function extendGrid(grid, duration) {
   if (!grid.bars.length || !grid.beats.length || !(grid.bpm > 0)) return grid;
-  const period = 60 / grid.bpm;
-  const barPeriod = (METER_BEATS[grid.meter] || 4) * period;
+  // The last part's tempo and meter.
+  const last = allParts(grid).pop();
+  const period = 60 / last.bpm;
+  const barPeriod = (METER_BEATS[last.meter] || 4) * period;
   const fit = (list, step) => {
     const out = list.filter((t) => t <= duration + 1e-9);
     const last = out.length ? out[out.length - 1] : list[0] - step;
@@ -224,6 +440,7 @@ export function gridEdits(grid, built) {
     bpm: grid.bpm,
     meter: grid.meter,
     firstBeat: grid.firstBeat,
+    parts: (grid.parts || []).map((p) => ({ ...p })),
     offset: grid.offset,
     chords: Object.fromEntries(grid.chords),
     sections: sectionsFields(grid.sections),
@@ -239,16 +456,20 @@ export function applyGridEdits(grid, edits, duration) {
   if (METER_BEATS[edits.meter]) out.meter = edits.meter;
   if (+edits.firstBeat >= 0) out.firstBeat = +edits.firstBeat;
   if (Number.isInteger(edits.offset)) out.offset = edits.offset;
-  if (edits.chords && typeof edits.chords === "object") out.chords = readChords(edits.chords, out.meter);
-  else if (out.meter !== grid.meter) out.chords = chordsInMeter(out.chords, out.meter);
+  if (Array.isArray(edits.parts)) out.parts = cleanParts(edits.parts, out, duration);
+  else if (!out.parts) out.parts = [];
   if (Array.isArray(edits.sections)) out.sections = readSections(edits.sections);
   if (Array.isArray(edits.notes)) out.notes = readNotes(edits.notes);
   if (edits.empty) {
     out.beats = [];
     out.bars = [];
   } else if (edits.built && out.bpm) {
-    Object.assign(out, buildGrid(out.firstBeat, out.bpm, out.meter, duration));
+    Object.assign(out, buildGrid(out.firstBeat, out.bpm, out.meter, duration, out.parts));
   }
+  // The chords on the slots of their bars' meter (the bars as they are now).
+  const meterOf = out.parts.length ? (i) => barMeter(out, i) : out.meter;
+  if (edits.chords && typeof edits.chords === "object") out.chords = readChords(edits.chords, meterOf);
+  else if (out.meter !== grid.meter || out.parts.length) out.chords = chordsInBars(out.chords, out);
   return out;
 }
 
@@ -266,6 +487,8 @@ export function musicFields(grid) {
     chords: Object.fromEntries([...grid.chords].sort((a, b) => a[0] - b[0]).map(([k, v]) => [String(k), v])),
     sections: sectionsFields(grid.sections),
     notes: notesFields(grid.notes),
+    // 3.4.0: the parts after the first, when there are any.
+    ...(grid.parts && grid.parts.length ? { grid_parts: grid.parts.map((p) => ({ start: r6(p.at), bpm: p.bpm, time_signature: p.meter, ...(p.hold ? { hold: true } : {}) })) } : {}),
   };
 }
 
@@ -274,14 +497,29 @@ export function musicFields(grid) {
 export function barLength(grid, i) {
   const bars = grid.bars;
   if (i + 1 < bars.length) return bars[i + 1] - bars[i];
+  if (grid.parts && grid.parts.length && i === bars.length - 1) {
+    const last = allParts(grid)[barPart(grid, i)];
+    return (60 / last.bpm) * beatsPerBar(last.meter);
+  }
   if (bars.length > 1) return bars[bars.length - 1] - bars[bars.length - 2];
   return grid.bpm ? (60 / grid.bpm) * beatsPerBar(grid.meter) : 2;
 }
 
-// The times the slots of bar i start at (its beats a chord may start on).
+// The times the slots of bar i start at (its beats a chord may start on):
+// spread over the bar, or (an irregular bar of a grid in parts, 3.4.0) on
+// its part's beats, those past its end at its end.
 export function slotTimes(grid, i) {
   const a = grid.bars[i];
   const len = barLength(grid, i);
+  if (grid.parts && grid.parts.length) {
+    const shape = barShape(grid, i);
+    if (shape.irregular) {
+      const T = 60 / shape.bpm;
+      return slotBeats(shape.meter).map((b) => Math.min(a + b * T, a + len));
+    }
+    const per = beatsPerBar(shape.meter);
+    return slotBeats(shape.meter).map((b) => a + (len * b) / per);
+  }
   const per = beatsPerBar(grid.meter);
   return slotBeats(grid.meter).map((b) => a + (len * b) / per);
 }

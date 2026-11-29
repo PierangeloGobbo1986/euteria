@@ -27,7 +27,7 @@
 // typed; N.C. and the other words (x2, Coda) as words over the staff. A bar
 // with only % repeats the chords of the bar before it.
 
-import { beatsPerBar, slotBeats, chordWords, barNumber } from "./grid.js";
+import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
 import { sectionTitles } from "./sections.js";
 
@@ -239,9 +239,28 @@ function chartWord(word) {
 // A slash of `dur` divisions: its type and dot.
 const SLASH_TYPES = { 3: ["16th", false], 6: ["eighth", false], 9: ["eighth", true], 12: ["quarter", false], 18: ["quarter", true], 24: ["half", false], 36: ["half", true] };
 
-function slash(dur) {
+function slash(dur, fermata = false) {
   const [type, dot] = SLASH_TYPES[dur];
-  return `<note><pitch><step>B</step><octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${dot ? "<dot/>" : ""}<stem>none</stem><notehead>slash</notehead></note>`;
+  return `<note><pitch><step>B</step><octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${dot ? "<dot/>" : ""}<stem>none</stem><notehead>slash</notehead>${fermata ? '<notations><fermata type="upright"/></notations>' : ""}</note>`;
+}
+
+// How bar i of a grid is written (3.4.0, a grid in parts): {meter, beats,
+// beatType, beatDiv (a beat in divisions), starts (its slots, in divisions),
+// barDiv, fermata (a bar longer than its meter: a stop, held), bpm, part}.
+// A bar shorter than its meter is written with as many beats as it has (2/4
+// for two beats of a 4/4).
+function barWriting(grid, i) {
+  const parts = !!(grid.parts && grid.parts.length);
+  const shape = parts ? barShape(grid, i) : { meter: grid.meter || "4/4", bpm: grid.bpm, irregular: null, beats: beatsPerBar(grid.meter || "4/4") };
+  const meter = shape.meter;
+  const eighths = meter === "6/8";
+  const beatDiv = eighths ? DIVISIONS / 2 : DIVISIONS;
+  let beats = beatsPerBar(meter);
+  if (shape.irregular === "short") beats = Math.max(1, Math.min(beats - 1, Math.round(shape.beats)));
+  const starts = slotBeats(meter)
+    .filter((b) => b < beats)
+    .map((b) => b * beatDiv);
+  return { meter, beats, beatType: eighths ? 8 : 4, beatDiv, starts, barDiv: beats * beatDiv, fermata: shape.irregular === "long", bpm: shape.bpm, part: parts ? barPart(grid, i) : 0 };
 }
 
 const words = (text, offset = 0) =>
@@ -280,12 +299,7 @@ function barSlots(grid, i, before) {
 // composer, arranger, lyricist, copyright} -> the text of a .musicxml file.
 // Every bar of the grid, from the first.
 export function chartXml({ title = "", subtitle = "", composer = "", arranger = "", lyricist = "", copyright = "", grid, shift = 0, barsPerLine = 4, software = "EUTERIA Web", date = new Date() }) {
-  const meter = grid.meter || "4/4";
-  const per = beatsPerBar(meter);
-  const beatType = meter === "6/8" ? 8 : 4;
-  const beatDiv = meter === "6/8" ? DIVISIONS / 2 : DIVISIONS; // a beat of the grid, in divisions
-  const starts = slotBeats(meter).map((b) => b * beatDiv);
-  const barDiv = per * beatDiv;
+  const parts = allParts(grid);
   const texts = [];
   for (const slots of grid.chords.values()) for (const t of slots) if (t) texts.push(t);
   const view = chordView(texts, shift, { letters: true });
@@ -297,7 +311,12 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   const measures = [];
   let before = null;
   let inLine = 0;
+  let written = null; // the time signature written last
+  let tempo = null; // the tempo written last, and its part
+  let part = -1;
   for (let i = 0; i < n; i++) {
+    const w = barWriting(grid, i);
+    const { starts, barDiv } = w;
     const section = sectionAt.get(i);
     const newLine = i > 0 && (section !== undefined || inLine >= lines);
     if (section !== undefined || i === 0) inLine = 0;
@@ -306,10 +325,19 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
       x += '<print new-system="yes"/>';
       inLine = 0;
     }
+    const time = `<time><beats>${w.beats}</beats><beat-type>${w.beatType}</beat-type></time>`;
     if (i === 0) {
-      x += `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>${key.fifths}</fifths><mode>${key.mode}</mode></key><time><beats>${per}</beats><beat-type>${beatType}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>`;
-      x += tempoMark(grid.bpm, meter);
+      x += `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>${key.fifths}</fifths><mode>${key.mode}</mode></key>${time}<clef><sign>G</sign><line>2</line></clef></attributes>`;
+      x += tempoMark(w.part ? w.bpm : grid.bpm, w.meter);
+      tempo = Math.round(w.part ? w.bpm : grid.bpm);
+    } else if (time !== written) x += `<attributes>${time}</attributes>`;
+    written = time;
+    // A part of the grid with another tempo (3.4.0): its tempo where it starts.
+    if (i > 0 && w.part !== part && parts[w.part] && Math.round(parts[w.part].bpm) !== tempo) {
+      x += tempoMark(parts[w.part].bpm, w.meter);
+      tempo = Math.round(parts[w.part].bpm);
     }
+    part = w.part;
     if (section !== undefined && titles[section]) {
       x += `<direction placement="above"><direction-type><rehearsal enclosure="rectangle">${esc(titles[section])}</rehearsal></direction-type></direction>`;
     }
@@ -317,9 +345,10 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     before = slots;
     for (let k = 0; k < starts.length; k++) {
       const dur = (k + 1 < starts.length ? starts[k + 1] : barDiv) - starts[k];
+      const hold = w.fermata && k === starts.length - 1;
       const list = slots && slots[k] ? chordWords(view.show(slots[k])) : [];
       if (!list.length) {
-        x += slash(dur);
+        x += slash(dur, hold);
         continue;
       }
       // Several chords on one beat: one slash, the chords at their offset in it.
@@ -330,7 +359,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
         if (el.harmony) x += offset ? el.harmony.replace("</harmony>", `<offset>${offset}</offset></harmony>`) : el.harmony;
         else x += words(el.words, offset);
       });
-      x += slash(dur);
+      x += slash(dur, hold);
     }
     // A double bar line before a section, the final one at the end.
     if (i === n - 1) x += '<barline location="right"><bar-style>light-heavy</bar-style></barline>';

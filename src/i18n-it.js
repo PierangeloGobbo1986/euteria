@@ -801,4 +801,20 @@ export const IT = {
   // The list of the songs opened, apart from the files (3.3.2)
   "{name} could not be opened from the list: open it from its folder, and it is listed again.": "{name} non si è potuto aprire dalla lista: aprilo dalla sua cartella e torna nella lista.",
   "The list of the songs opened is not answering: close the other tabs and windows of EUTERIA (the installed app too), then come back here.": "La lista dei brani aperti non risponde: chiudi le altre schede e finestre di EUTERIA (anche l'app installata), poi torna qui.",
+  // The grid in parts; Detect tempo and Detect chords from the playhead (3.4.0)
+  "Detect tempo from here": "Rileva tempo da qui",
+  "Detect chords from here": "Rileva accordi da qui",
+  "Find the tempo from bar {bar} on: the grid before it stays as it is": "Trova il tempo dalla battuta {bar} in poi: la griglia prima resta com’è",
+  "Find the chords from bar {bar} on: the bars before it keep theirs": "Trova gli accordi dalla battuta {bar} in poi: le battute prima tengono i loro",
+  "Tempo found: {bpm} BPM in {meter}. It changes once further on, and the grid follows it: check the grid there.": "Tempo trovato: {bpm} BPM in {meter}. Più avanti cambia una volta e la griglia lo segue: controlla la griglia lì.",
+  "Tempo found: {bpm} BPM in {meter} at the start. It changes {n} times further on, and the grid follows it: check the grid where it changes.": "Tempo trovato: {bpm} BPM in {meter} all’inizio. Più avanti cambia {n} volte e la griglia lo segue: controlla la griglia dove cambia.",
+  "From bar {bar}: {bpm} BPM in {meter}. The grid before it stays as it was.": "Dalla battuta {bar}: {bpm} BPM in {meter}. La griglia prima resta com’era.",
+  "From bar {bar}: {bpm} BPM in {meter}, changing once further on (the grid follows it). The grid before it stays as it was.": "Dalla battuta {bar}: {bpm} BPM in {meter}, e più avanti cambia una volta (la griglia lo segue). La griglia prima resta com’era.",
+  "From bar {bar}: {bpm} BPM in {meter}, changing {n} times further on (the grid follows it). The grid before it stays as it was.": "Dalla battuta {bar}: {bpm} BPM in {meter}, e più avanti cambia {n} volte (la griglia lo segue). La griglia prima resta com’era.",
+  "No steady beat found from here on: Bars and Chords works by hand.": "Da qui in poi non c'è un battito regolare: Battute e accordi funziona a mano.",
+  "From bar {bar}: chord found in {n} bar, check it by ear.": "Dalla battuta {bar}: accordo trovato in {n} battuta, verificalo a orecchio.",
+  "From bar {bar}: chords found in {n} bars, check them by ear.": "Dalla battuta {bar}: accordi trovati in {n} battute, verificali a orecchio.",
+  "From bar {bar}: no chords found.": "Dalla battuta {bar}: nessun accordo trovato.",
+  "Part {n} of {total} of the grid, from bar {bar}: the tempo, the meter and the first beat here are this part's.": "Parte {n} di {total} della griglia, dalla battuta {bar}: tempo, metro e primo beat qui sono quelli di questa parte.",
+  "A bar starts at {time}: this part of the grid moved there.": "Una battuta inizia a {time}: questa parte della griglia si è spostata lì.",
 };

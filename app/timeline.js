@@ -88,7 +88,7 @@
 // Note (app/editor.js). With a mouse, resting on the notes, the chords or the
 // sections shows what they say, whole, in a box beside it (_tip()).
 
-import { barNumber, barAt, slotTimes, slotAt, slotBeats, chordTexts } from "../src/grid.js";
+import { barNumber, barAt, barMeter, slotTimes, slotAt, slotBeats, chordTexts } from "../src/grid.js";
 import { noteRows, notesAt } from "../src/notes.js";
 import { chordView } from "../src/chordnames.js";
 import { sectionTitles, sectionColor, sectionIndexAt } from "../src/sections.js";
@@ -110,6 +110,7 @@ const C = {
   bar: "rgba(215, 220, 218, 0.5)",
   sep: "rgba(215, 220, 218, 0.22)",
   loop: "#6bb7aa",
+  part: "#d6a85f", // where a part of the grid starts (3.4.0)
   loopGlow: "rgba(107, 183, 170, 0.28)",
   loopFill: "rgba(107, 183, 170, 0.12)",
   range: "rgba(107, 183, 170, 0.3)",
@@ -796,6 +797,27 @@ export class Timeline {
       ctx.fillStyle = C.text;
       if (mod(n - 1, lines) === 0) ctx.fillRect(x, y0 + 3, 1, h - 3);
       if (mod(n - 1, labels) === 0) ctx.fillText(String(n), x + this.textX, y0 + h - 6);
+    }
+    // Where a part of the grid starts (3.4.0): its line, and its tempo (and
+    // meter, when it changes) after the bar's number, where there is room.
+    const parts = g.parts || [];
+    let before = g.meter;
+    ctx.font = `600 10px ${FONT}`;
+    for (const part of parts) {
+      const meterNow = part.meter;
+      const changed = meterNow !== before;
+      before = meterNow;
+      const x = Math.round(this.x(part.at));
+      if (x < -200 || x > W) continue;
+      ctx.fillStyle = C.part;
+      ctx.fillRect(x, y0, 2, h);
+      if (barPx < 70) continue;
+      const i = Math.max(0, barAt(g, part.at + 1e-6));
+      const num = String(barNumber(g, i));
+      ctx.font = `700 11px ${FONT}`;
+      const after = x + this.textX + ctx.measureText(num).width + 6;
+      ctx.font = `600 10px ${FONT}`;
+      ctx.fillText(`${Math.round(part.bpm)}${changed ? ` ${meterNow}` : ""}`, after, y0 + h - 6);
     }
   }
 
@@ -1849,7 +1871,7 @@ export class Timeline {
   _chordsTip(i) {
     const slots = this.grid.chords.get(i);
     if (!slots || !slots.some(Boolean)) return "";
-    const beats = slotBeats(this.grid.meter);
+    const beats = slotBeats(barMeter(this.grid, i));
     const chords = slots.map((c, k) => (c && k < beats.length ? `${this.chordNames.show(c)} (${beats[k] + 1})` : "")).filter(Boolean);
     return `${this._range2(i, i)}: ${chords.join(", ")}`;
   }
