@@ -47,6 +47,11 @@ import {
   DEFAULT_BPM,
   rebuildGrid,
   spliceGrid,
+  fixBars,
+  fixesOutside,
+  partSpan,
+  barLength,
+  barShape,
   gridEdits,
   barNumber,
   barAt,
@@ -66,6 +71,12 @@ import { tr, trn } from "../src/i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// How many beats bar i of `grid` is long, as it is said (5, or 4.5).
+function beatsSaid(grid, i) {
+  const b = barShape(grid, i).beats;
+  return Math.abs(b - Math.round(b)) < 0.1 ? String(Math.round(b)) : b.toFixed(1);
+}
 // Keys that start typing a chord when bars are selected (a computer).
 const CHORD_KEY = /^[A-Ga-gN%]$/;
 const MESSAGE_MS = 4000;
@@ -95,7 +106,8 @@ export class Editor {
     this.target = null; // the bars whose chords the fields show
     this.shown = []; // what each field showed
     this.slot = 0; // the beat being written (its slot)
-    this.shift = 0; // the song moved by these semitones (Key)
+    this.shift = 0; // the chords moved by these semitones (Key; 3.5.0: 0 with Transpose chords off)
+    this.audioShift = 0; // the song moved by these semitones
     this.dirty = false; // edits not saved in the file yet
     this.differs = false; // the grid is not the file's (kept in this browser)
     this.built = false; // its beats and bars were rebuilt here
@@ -138,8 +150,11 @@ export class Editor {
 
   // The song moved by `semitones` (Key): what was typed goes in first, in the
   // key it was typed in, then the chord field shows the new key.
-  setShift(semitones) {
+  // audio: the semitones the song is moved by, when the chords are not
+  // (3.5.0, Transpose chords off): said under the fields.
+  setShift(semitones, audio = semitones) {
     const shift = Math.round(+semitones || 0);
+    this.audioShift = Math.round(+audio || 0);
     if (shift === this.shift) return;
     this.commitInput();
     this.shift = shift;
@@ -199,6 +214,11 @@ export class Editor {
       this.rebuild({ firstBeat: at }, tr("A bar starts at {time}: this part of the grid moved there.", { time: fmtTime(t, 3) }));
     });
     $("bpm-double").addEventListener("click", () => this.scaleTempo(2));
+    // The bars corrected by hand (3.5.0).
+    $("bars-merge").addEventListener("click", () => this.mergeBars());
+    $("bars-split").addEventListener("click", () => this.splitBars());
+    $("bar-start-back").addEventListener("click", () => this.moveBarStart(-1));
+    $("bar-start-on").addEventListener("click", () => this.moveBarStart(1));
     $("bpm-half").addEventListener("click", () => this.scaleTempo(0.5));
     $("clear-chords").addEventListener("click", () => this.clearChords());
 
@@ -764,8 +784,11 @@ export class Editor {
     this.commitInput();
     const g = this.grid;
     const p = this.partNow;
+    // The bars corrected by hand in the part changed go with its bars (3.5.0).
+    const fixes = fixesOutside(g, ...partSpan(g, p));
+    const dropped = (g.fixes || []).length - fixes.length;
     let edited;
-    if (p === 0) edited = { ...g, bpm: g.bpm || DEFAULT_BPM, ...fields };
+    if (p === 0) edited = { ...g, bpm: g.bpm || DEFAULT_BPM, ...fields, fixes };
     else {
       const parts = g.parts.map((x) => ({ ...x }));
       const part = parts[p - 1];
@@ -773,8 +796,9 @@ export class Editor {
       if (fields.meter) part.meter = fields.meter;
       if (Number.isFinite(fields.firstBeat)) part.at = fields.firstBeat;
       delete part.hold;
-      edited = { ...g, parts };
+      edited = { ...g, parts, fixes };
     }
+    if (dropped) message = `${message || ""} ${trn(dropped, "The correction by hand in this part is gone with its bars.", "The {n} corrections by hand in this part are gone with its bars.")}`.trim();
     const next = rebuildGrid(edited, this.duration);
     const shift = next.shift || 0;
     const to = next.to || ((i) => i + shift);
@@ -792,6 +816,137 @@ export class Editor {
     this._edited(message);
     if (this.on && this.sel) this.select(this.sel);
     else this.loadInput();
+  }
+
+  // ----- the bars corrected by hand (3.5.0) ------------------------------------------
+
+  // The bars the corrections act on: the stretch chosen last in the Bars
+  // lane (its bars, and its times: {lo, hi, start, end}), or the bars selected
+  // in the Chords lane ({lo, hi}, no times), whichever came last; or null.
+  fixTarget() {
+    const g = this.grid;
+    if (!this.ctx.player.song || !g.bars.length) return null;
+    const range = this.ctx.barRange ? this.ctx.barRange() : null;
+    if (range && range.end > range.start) {
+      const lo = Math.max(0, barAt(g, range.start + 1e-6));
+      const hi = Math.max(lo, barAt(g, range.end - 1e-6));
+      return { lo, hi, start: range.start, end: range.end };
+    }
+    if (this.sel) return { lo: this.sel.lo, hi: this.sel.hi, start: null, end: null };
+    return null;
+  }
+
+  // The beat of the grid nearest to t (null without beats).
+  _gridBeat(t) {
+    const list = this.grid.beats;
+    if (!list.length) return null;
+    let best = list[0];
+    for (const b of list) if (Math.abs(b - t) < Math.abs(best - t)) best = b;
+    return best;
+  }
+
+  // The bar lines changed ([{at, cut}]); bars lo..hi selected after, said.
+  _fix(changes, lo, hi, said) {
+    if (!changes.length) return;
+    this.commitInput();
+    const next = fixBars(this.grid, changes);
+    this.ctx.app.grid = next;
+    const n = next.bars.length;
+    this.sel = { anchor: Math.min(lo, n - 1), lo: Math.min(lo, n - 1), hi: Math.min(Math.max(lo, hi), n - 1) };
+    this._edited(said(next));
+    this.select(this.sel);
+  }
+
+  // The bars selected made one: their bar lines between them go.
+  mergeBars() {
+    const t = this.fixTarget();
+    if (!t || t.hi <= t.lo) {
+      this.say(tr("Select two bars or more to merge them: in the Bars lane, or in the Chords lane."));
+      return;
+    }
+    const g = this.grid;
+    const from = barNumber(g, t.lo);
+    const to = barNumber(g, t.hi);
+    const changes = g.bars.slice(t.lo + 1, t.hi + 1).map((at) => ({ at, cut: false }));
+    this._fix(changes, t.lo, t.lo, (next) => tr("Bars {from} to {to} merged: one bar of {beats} beats.", { from, to, beats: beatsSaid(next, t.lo) }));
+  }
+
+  // A bar starts where the stretch chosen in the Bars lane starts, and where
+  // it ends, inside a bar; bars selected whole are split in two, at the beat
+  // nearest their middle.
+  splitBars() {
+    const t = this.fixTarget();
+    if (!t) {
+      this.say(tr("Select a bar, or a stretch inside one in the Bars lane, to split it."));
+      return;
+    }
+    const g = this.grid;
+    const inside = (x) => {
+      const i = barAt(g, x + 1e-6);
+      if (i < 0 || Math.abs(x - g.bars[i]) < 1e-3) return false;
+      return i + 1 >= g.bars.length || g.bars[i + 1] - x > 1e-3;
+    };
+    const cuts = [];
+    const take = (x) => {
+      const b = x === null ? null : this._gridBeat(x);
+      if (b !== null && inside(b) && !cuts.some((c) => Math.abs(c - b) < 1e-3)) cuts.push(b);
+    };
+    if (t.start !== null) {
+      take(t.start);
+      take(t.end);
+    }
+    if (!cuts.length) for (let i = t.lo; i <= t.hi; i++) take(g.bars[i] + barLength(g, i) / 2);
+    if (!cuts.length) {
+      this.say(tr("Nothing to split there: a bar of one beat has no beat inside it."));
+      return;
+    }
+    cuts.sort((a, b) => a - b);
+    const first = barNumber(g, barAt(g, cuts[0] + 1e-6));
+    const many = new Set(cuts.map((c) => barAt(g, c + 1e-6))).size;
+    const lo = barAt(g, cuts[0] + 1e-6);
+    this._fix(
+      cuts.map((at) => ({ at, cut: true })),
+      lo,
+      lo + cuts.length,
+      (next) => {
+        if (many > 1) return trn(many, "{n} bar split.", "{n} bars split.");
+        const parts = [];
+        for (let i = lo; i <= lo + cuts.length; i++) parts.push(beatsSaid(next, i));
+        return tr("Bar {n} split: bars of {beats} beats.", { n: first, beats: parts.join(" + ") });
+      }
+    );
+  }
+
+  // The start of the bar selected (its first one) a beat earlier (-1) or
+  // later (1): the bar before longer or shorter by a beat, this one the other
+  // way.
+  moveBarStart(dir) {
+    const t = this.fixTarget();
+    if (!t) {
+      this.say(tr("Select a bar to move its start."));
+      return;
+    }
+    const g = this.grid;
+    const i = t.lo;
+    if (i < 1) {
+      this.say(tr("The first bar starts where the grid does: move it with Set first beat."));
+      return;
+    }
+    const at = g.bars[i];
+    let k = 0;
+    for (let j = 1; j < g.beats.length; j++) if (Math.abs(g.beats[j] - at) < Math.abs(g.beats[k] - at)) k = j;
+    const to = g.beats[k + dir];
+    if (to === undefined || to <= g.bars[i - 1] + 1e-3 || (i + 1 < g.bars.length && to >= g.bars[i + 1] - 1e-3)) {
+      this.say(dir < 0 ? tr("The bar before is one beat long: merge the two instead.") : tr("This bar is one beat long: merge it with the next instead."));
+      return;
+    }
+    const n = barNumber(g, i);
+    this._fix([{ at, cut: false }, { at: to, cut: true }], i, i, (next) => {
+      const v = { n, before: beatsSaid(next, i - 1), beats: beatsSaid(next, i), prev: barNumber(next, i - 1) };
+      return dir < 0
+        ? tr("Bar {n} starts a beat earlier: bar {prev} has {before} beats, bar {n} {beats}.", v)
+        : tr("Bar {n} starts a beat later: bar {prev} has {before} beats, bar {n} {beats}.", v);
+    });
   }
 
   // ×2 and ÷2: the tempo of the grid doubled or halved, from the anchor
@@ -879,7 +1034,7 @@ export class Editor {
     let next;
     if (from && this.grid.bars.length) next = spliceGrid(this.grid, fit, this.duration);
     else {
-      next = rebuildGrid({ ...this.grid, bpm: fit.bpm, meter: fit.meter, firstBeat: fit.anchor, parts: fit.parts || [] }, this.duration);
+      next = rebuildGrid({ ...this.grid, bpm: fit.bpm, meter: fit.meter, firstBeat: fit.anchor, parts: fit.parts || [], fixes: [] }, this.duration);
       next.offset = 0;
     }
     delete next.shift;
@@ -1080,9 +1235,13 @@ export class Editor {
     if (!show) return;
     // The song transposed: the chords are in the key of now.
     const keyNote = $("chord-key");
-    keyNote.hidden = !this.shift;
+    const audioOnly = !this.shift && !!this.audioShift;
+    keyNote.hidden = !this.shift && !audioOnly;
     if (this.shift) {
       const text = tr("Key {shift}: the chords are shown, and typed, in the new key; the song keeps them in its own key.", { shift: fmtSigned(this.shift) });
+      if (keyNote.textContent !== text) keyNote.textContent = text;
+    } else if (audioOnly) {
+      const text = tr("Key {shift}: the audio is moved, the chords stay as written (Transpose chords is off, in Tempo and key).", { shift: fmtSigned(this.audioShift) });
       if (keyNote.textContent !== text) keyNote.textContent = text;
     }
 
@@ -1111,6 +1270,11 @@ export class Editor {
     }
     $("set-anchor").disabled = busy;
     $("clear-chords").disabled = busy || !g.chords.size;
+    // The corrections by hand (3.5.0), on what is selected.
+    const target = hasBars && !busy ? this.fixTarget() : null;
+    $("bars-merge").disabled = !target || target.hi <= target.lo;
+    $("bars-split").disabled = !target;
+    $("bar-start-back").disabled = $("bar-start-on").disabled = !target || target.lo < 1;
 
     const has = g.bars.length > 0;
     const sel = has ? this.sel : null;

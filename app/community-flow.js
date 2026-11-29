@@ -4,14 +4,15 @@
 // start with) searched at once; each analysis found says its song, its
 // recording, how long it is (beside the song open), as on the record or an
 // arrangement, who published it and when, its likes and what its author says
-// of it; Import pastes it onto the song's bars (app/app.js pasteAnalysis(),
-// as Analysis from a file: the arrows then); ♥, Report and, for one's own,
-// Delete. Publish (Publish to the community, File export and sharing):
+// of it; Import pastes it onto the song's bars (app/app.js pasteAnalysis():
+// the arrows then); ♥, and Report for another's. Nobody deletes an analysis
+// from the app (3.5.0): only the console of Firebase does (firestore.rules).
+// Publish (Publish to the community, File export and sharing):
 // the song, as on the record or an arrangement of one's own, a description,
 // the public name; the same song published again by its author updates it.
 // Sign in: with Google, or with an email and a password (a new account gets a
 // link to check its address, needed to publish). Account: sign out, delete
-// the account with what it published.
+// the account (what it published stays in the community, 3.5.0).
 //
 // The SDK of Firebase loads when the window first opens; nothing of the
 // community is asked for before (no search when a song opens).
@@ -230,11 +231,7 @@ export class CommunityFlow {
     like.addEventListener("click", () => this.toggleLike(rec));
     const actions = h("div", { class: "cres-actions" }, imp, like);
     const report = h("div", { class: "cres-report", hidden: true });
-    if (own) {
-      const del = h("button", { type: "button", class: "small ghost danger", text: tr("Delete") });
-      del.addEventListener("click", () => this.removeOne(rec));
-      actions.append(del);
-    } else {
+    if (!own) {
       const rep = h("button", { type: "button", class: "small ghost", text: tr("Report") });
       rep.addEventListener("click", () => {
         if (!this.signedIn) return this.needSignIn("search");
@@ -317,19 +314,6 @@ export class CommunityFlow {
       await this.driver.report(rec.id, reason);
       box.hidden = true;
       this.status("community-status", tr("Reported: thank you. It will be looked at."), "ok");
-    } catch (error) {
-      this.status("community-status", this.said(error, "write"), "error");
-    }
-  }
-
-  async removeOne(rec) {
-    const yes = await this.ctx.askYes({ title: tr("Delete your analysis of {title}?", { title: rec.title }), hint: tr("It goes from the community for everyone; your song stays as it is."), ok: tr("Delete") });
-    if (!yes) return;
-    try {
-      await this.driver.remove(rec.id);
-      this.results = this.results.filter((r) => r.id !== rec.id);
-      this.renderResults();
-      this.status("community-status", tr("Deleted from the community."), "ok");
     } catch (error) {
       this.status("community-status", this.said(error, "write"), "error");
     }
@@ -559,7 +543,7 @@ export class CommunityFlow {
   }
 
   async deleteAccount() {
-    const yes = await this.ctx.askYes({ title: tr("Delete your account?"), hint: tr("The analyses you published go with it, for everyone. It cannot be undone."), ok: tr("Delete") });
+    const yes = await this.ctx.askYes({ title: tr("Delete your account?"), hint: tr("The analyses you published stay in the community, with your public name. It cannot be undone."), ok: tr("Delete") });
     if (!yes) return;
     this.status("account-status", tr("Deleting…"));
     try {
@@ -568,7 +552,7 @@ export class CommunityFlow {
       this.show("search");
       this.results = [];
       this.renderResults();
-      this.status("community-status", tr("Your account and your analyses are deleted."), "ok");
+      this.status("community-status", tr("Your account is deleted; the analyses you published stay in the community."), "ok");
     } catch (error) {
       this.status("account-status", this.said(error), "error");
     }

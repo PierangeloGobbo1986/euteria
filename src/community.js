@@ -289,10 +289,6 @@ export function firebaseDriver({ base = FIREBASE.base, config = FIREBASE.config 
       await batch.commit();
       return ref.id;
     },
-    async remove(id) {
-      const { F, db } = await load();
-      await F.deleteDoc(F.doc(db, "analyses", id));
-    },
     // A like (on: true) or none: the like and the count in one write.
     async like(id, on) {
       const { F, db } = await load();
@@ -309,16 +305,15 @@ export function firebaseDriver({ base = FIREBASE.base, config = FIREBASE.config 
       const user = await current();
       await F.addDoc(F.collection(db, "reports"), { analysis: id, by: user.uid, reason: String(reason || "").slice(0, 500), at: F.serverTimestamp() });
     },
-    // The account gone, with what it published and its record. Firebase
-    // deletes only an account signed in a moment ago: otherwise nothing is
-    // deleted and the error says to sign in again ("recent-login").
+    // The account gone, with its record; what it published stays (3.5.0:
+    // only the console of Firebase deletes analyses). Firebase deletes only
+    // an account signed in a moment ago: otherwise nothing is deleted and the
+    // error says to sign in again ("recent-login").
     async deleteAccount() {
       const { U, F, db } = await load();
       const user = await current();
       const last = Date.parse((user.metadata && user.metadata.lastSignInTime) || "") || 0;
       if (Date.now() - last > 4 * 60 * 1000) throw Object.assign(new Error("Sign in again first."), { code: "auth/requires-recent-login" });
-      const snap = await F.getDocs(F.query(F.collection(db, "analyses"), F.where("owner", "==", user.uid), F.limit(500)));
-      for (const d of snap.docs) await F.deleteDoc(d.ref);
       await F.deleteDoc(F.doc(db, "users", user.uid)).catch(() => {});
       await U.deleteUser(user);
     },

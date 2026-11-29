@@ -1,7 +1,7 @@
 // The analysis of a song shared on its own (3.1): its bars, sections and
 // chords and its details, without any audio, in a small file
 // (.euteria-analysis, JSON) for whoever has the same recording (app/app.js:
-// Share analysis, Analysis from a file; the community, 3.3). The notes stay
+// Share analysis, and the Open of such a file; the community, 3.3). The notes stay
 // in EUTERIA: they are not in it.
 //
 // Imported (3.2), it goes onto the song's own bars: the tempo, the meter and
@@ -85,8 +85,8 @@ export function readShared(text) {
 // (3.4.0), within 20 ms of those its parts give.
 function steady(grid) {
   if (!(grid.bpm > 0) || grid.bars.length < 2) return false;
-  if (grid.parts && grid.parts.length) {
-    const built = rebuildGrid({ ...emptyGrid(), bpm: grid.bpm, meter: grid.meter, firstBeat: grid.firstBeat, parts: grid.parts }, grid.bars[grid.bars.length - 1] + 1e-6);
+  if ((grid.parts && grid.parts.length) || (grid.fixes && grid.fixes.length)) {
+    const built = rebuildGrid({ ...emptyGrid(), bpm: grid.bpm, meter: grid.meter, firstBeat: grid.firstBeat, parts: grid.parts || [], fixes: grid.fixes || [] }, grid.bars[grid.bars.length - 1] + 1e-6);
     return built.bars.length === grid.bars.length && grid.bars.every((t, i) => Math.abs(t - built.bars[i]) < 0.02);
   }
   const period = (beatsPerBar(grid.meter) * 60) / grid.bpm;
@@ -142,7 +142,7 @@ export function pasteShared(shared, current, duration) {
     let grid;
     let built = false;
     if (steady(src)) {
-      grid = rebuildGrid({ ...emptyGrid(), bpm: src.bpm, meter: src.meter, firstBeat: src.firstBeat, parts: src.parts || [], offset: src.offset, chords: src.chords, sections: src.sections, beats: src.beats, bars: src.bars, notes: [] }, duration);
+      grid = rebuildGrid({ ...emptyGrid(), bpm: src.bpm, meter: src.meter, firstBeat: src.firstBeat, parts: src.parts || [], fixes: src.fixes || [], offset: src.offset, chords: src.chords, sections: src.sections, beats: src.beats, bars: src.bars, notes: [] }, duration);
       delete grid.shift;
       delete grid.to;
       built = true;

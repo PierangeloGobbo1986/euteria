@@ -6,7 +6,9 @@ rules_version = '2';
 // audio, never notes) are read by anyone; only someone signed in, with an address
 // checked (a Google account always is), writes, and only their own. A publication
 // a minute at most; a like at most per person and analysis; reports written by
-// whoever is signed in and read only in the console. Anything else is refused.
+// whoever is signed in and read only in the console. Nobody deletes an analysis
+// from the app, its author either (3.5.0): only the console does. Anything else is
+// refused.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -80,7 +82,8 @@ service cloud.firestore {
         && ((request.resource.data.likes == resource.data.likes + 1 && !exists(likeOf(id)) && existsAfter(likeOf(id)))
           || (request.resource.data.likes == resource.data.likes - 1 && exists(likeOf(id)) && !existsAfter(likeOf(id))));
 
-      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+      // Deleted only from the console of Firebase (3.5.0).
+      allow delete: if false;
 
       match /likes/{uid} {
         allow read: if signedIn() && uid == request.auth.uid;

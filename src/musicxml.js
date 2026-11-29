@@ -15,7 +15,9 @@
 // creators and the rights (at the foot of the first page). No layout or style
 // of the page is given, so MuseScore keeps its own. The details of the
 // recording beside them (3.0: the performer, the album, the year) are not
-// written in the chart.
+// written in the chart. 3.5.0: who transcribed the song (transcriber), which
+// the app writes as the subtitle ("Transcribed by: name"); the subtitle of
+// before, no longer shown, is kept and written when no one is named.
 //
 // The chords are written as the song shows them now: in the key it is moved
 // to (Key), in letters. A chord symbol is its root, its kind (major,
@@ -27,7 +29,7 @@
 // typed; N.C. and the other words (x2, Coda) as words over the staff. A bar
 // with only % repeats the chords of the bar before it.
 
-import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts } from "./grid.js";
+import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
 import { sectionTitles } from "./sections.js";
 
@@ -41,7 +43,7 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 // ----- the details of the chart ---------------------------------------------------------------
 
-export const CREDIT_FIELDS = ["title", "subtitle", "composer", "arranger", "lyricist", "copyright"];
+export const CREDIT_FIELDS = ["title", "subtitle", "composer", "arranger", "lyricist", "copyright", "transcriber"];
 // Which recording the song is (3.0: saved as music.recording, read from the
 // tags of its audio file, src/tags.js).
 export const RECORDING_FIELDS = ["performer", "album", "year"];
@@ -250,7 +252,7 @@ function slash(dur, fermata = false) {
 // A bar shorter than its meter is written with as many beats as it has (2/4
 // for two beats of a 4/4).
 function barWriting(grid, i) {
-  const parts = !!(grid.parts && grid.parts.length);
+  const parts = shaped(grid);
   const shape = parts ? barShape(grid, i) : { meter: grid.meter || "4/4", bpm: grid.bpm, irregular: null, beats: beatsPerBar(grid.meter || "4/4") };
   const meter = shape.meter;
   const eighths = meter === "6/8";

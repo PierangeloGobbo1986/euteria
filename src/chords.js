@@ -27,7 +27,7 @@
 // (src/chordnames.js): Bb7 in F, A# nowhere but in sharp keys.
 
 import { keyFrom, nameChord } from "./chordnames.js";
-import { barLength, barMeter, barShape, beatsPerBar, slotCount, slotTimes } from "./grid.js";
+import { barLength, barMeter, barShape, beatsPerBar, shaped, slotCount, slotTimes } from "./grid.js";
 
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const QUALITIES = ["min", "maj", "dim", "aug", "min6", "maj6", "min7", "minmaj7", "maj7", "7", "dim7", "hdim7", "sus2", "sus4"];
@@ -242,7 +242,7 @@ export function barChords(segments, grid, { duration = Infinity, want = () => tr
     const end = bars[i] + barLength(grid, i);
     // A slot's seconds: of a bar spread over its slots; of an irregular bar
     // (a grid in parts), its part's beats.
-    const shape = grid.parts && grid.parts.length ? barShape(grid, i) : null;
+    const shape = shaped(grid) ? barShape(grid, i) : null;
     const unit = shape && shape.irregular ? ((60 / shape.bpm) * beatsPerBar(meter)) / n : (end - bars[i]) / n;
     const spans = [];
     for (let j = 0; j < n; j++) {

@@ -218,13 +218,18 @@ and an audio file added before 3.2 becomes a project in its place the next time 
 What the browser kept of an audio file opened as it was (its bars, chords, sections,
 notes, tempo, key, loop: before 3.2) comes into its project, as changes still to save.
 
-**The details of the song** (3.0.0) open the same tab, in the group *Song*: *Title* (the
-song's name until another is typed; emptied, the song's name again), *Subtitle* and
-*Lyricist* in one column, *Composer*, *Arranger* and *Copyright* in the next, the details
-of the chord chart (2.16, before 3.0 beside *Export for MuseScore*); then *Performer*,
-*Album* and *Year*, which recording the song is. In a window too narrow for the four
-groups of the tab in one row, the fields get narrower. On the phone they go two by two,
-each named over it, the recording first. As a song opens, what its audio file says of
+**The details of the song** (3.0.0) open the same tab, in the group *Song*, in rows of three
+(3.5.0): *Title* (the song's name until another is typed; emptied, the song's name again),
+*Album*, *Year*; *Composer* (*Autore* in Italian), *Performer*, *Transcribed by*; *Arranger*,
+*Lyricist*, *Copyright*. Title, Composer, Arranger, Lyricist and Copyright are the details of
+the chord chart (2.16, before 3.0 beside *Export for MuseScore*), *Transcribed by* its
+subtitle (*Transcribed by: name*, in the language of the app); Performer, Album and Year
+say which recording the song is. The *Subtitle* of before 3.5.0 is no longer shown: kept in
+the project, it is still the chart's subtitle when no one is named in *Transcribed by*.
+*Publish to the community* asks for the performer and for who transcribed the song (a
+message, the cursor in the empty field) before its window opens. In a window too narrow
+for the four groups of the tab in one row, the fields get narrower. On the phone the title
+has a line of its own, the others go two by two in that order, each named over it. As a song opens, what its audio file says of
 itself fills the fields still empty (`src/tags.js`): the artist (or the album's artist),
 the album, the year (four digits, from a date too), and the title when it is not the
 song's name (a file named *01 Back to Black.mp3* tagged *Back to Black*). It reads the ID3
@@ -241,9 +246,12 @@ tags give is the song's own, not a change to save; it goes into the project at t
 (`.euteria-analysis`, JSON, some kilobytes) with the bars, the sections and the chords of
 the song and its details, without any audio and without the notes (they stay in
 EUTERIA): on the phone the share sheet takes it (Safari; elsewhere, and on a computer,
-*Download analysis* saves it), to send to whoever has the same recording. *Analysis from a
-file…*, in the group *Import* of *Song analysis* (on the phone too), reads one into the song
-open (`src/shared.js`); a file opened with *Open*, or dropped, does the same. Its chords
+*Download analysis* saves it), to send to whoever has the same recording. Opened with the
+song open (*Open EUTERIA project*, whose dialog shows these files too since 3.5.0; on the
+phone the same button of the library, the song then shown again), or dropped on the page, it goes into the song open
+(`src/shared.js`). Until 3.4 a button of its own, *Analysis from a file…*, in the group
+*Import* of *Song analysis*, did the same: it is gone, the community being where analyses
+are found, and the Open of the file enough for one sent privately. Its chords
 and sections are pasted onto the song's own bars: the tempo, the meter, the bars and the
 notes of the song stay, as its own tempo detection (or the hand) made them on its own copy
 of the recording, so that silence before the music, another master or another rip change
@@ -252,8 +260,8 @@ of the song nearest in time to the first bar the analysis marks (with a chord, o
 section starts). A song without bars takes the analysis' bars (built again from its tempo
 and first beat). A song whose bars are at twice, half or another tempo than the
 analysis', or in another meter, is told so (with ×2 and ÷2 in *Tempo and key* the bars are
-put right, then the analysis imported again). Then four arrows come up beside *Analysis
-from a file…* (two by two on a computer, as high as the button; four in a row on the phone):
+put right, then the analysis imported again). Then four arrows come up in the group *Import*
+(two by two on a computer, as high as its buttons; four in a row on the phone):
 ‹ and › move the chords pasted a beat earlier or later (a slot of the bar: a beat in 4/4
 and 3/4, half a bar in 6/8), « and » the chords and the sections a bar; always from where
 the import put them, so that going back and forth loses nothing at the edges. They stay
@@ -443,6 +451,25 @@ open:
   there, the other parts stay where they are (the chords, sections and notes of each part
   stay with its bars, counted from its first one). *Set first beat* in a later part moves
   its bars so that one starts at the playhead, its first one by less than half a bar.
+- **Bars fixed by hand** (3.5.0, a computer: the group *Fix bars* of *Bars and chords*,
+  between *View* and *Chords of the bar*: *Merge* and *Split*, ‹ and › under them, so that
+  the tab stays one row down to 1280 px). They act on the stretch chosen last in the bar
+  numbers (a click takes a bar, dragging a stretch by the beat or the eighth) or on the bars
+  selected in the chord lane, whichever came last. *Merge* makes the bars selected one (a
+  stop cut by the detection into a bar and a short one becomes one long bar); *Split* starts
+  a bar where the stretch starts, and where it ends inside a bar (the stretch a bar of its
+  own), and splits a bar selected whole in two at the beat nearest its middle; ‹ and › move
+  the start of the bar selected (its first one) a beat earlier or later, the bar before it
+  getting longer or shorter (a 2/4 bar moved along with a click or two). Bar lines go only
+  on beats; the music does not move, only where the bars fall, so the beats, the metronome
+  and the loop stay where they were. The chords go to the bar and beat they fall on, the
+  sections and the notes over the bars they covered; a long bar keeps the chord boxes of
+  its meter, on its first beats. Each change is said, one step to undo, and a change to
+  save (`music.bar_fixes`). The fixes stay over the bars the parts make whenever the grid
+  is rebuilt; those in a part whose tempo, meter or first beat is changed go with its bars
+  (said), those after the playhead of *Detect tempo from here* too, and *Detect tempo* over
+  the whole song starts afresh. A bar longer than its meter clicks as a stop (its first beat,
+  then silence), a shorter one its beats; MusicXML writes them as the grid in parts does.
 - **The chords** (2.7: beat by beat): a bar has a field for each beat a chord may start on,
   four in 4/4, three in 3/4, two in 6/8 (beats 1 and 4), side by side over the timeline,
   each with the number of its beat while empty. A tap or a click on a bar in the chord lane
@@ -507,7 +534,11 @@ open:
   by ear: the model often writes a triad where a seventh is played (G for G7, Dm for
   Dm7), and the names are spelled in the key of the song.
 - **The chords follow the key**: with the song transposed (*Key*), the timeline and the
-  fields of the beats show the chords in the new key, and a line under them says so; a
+  fields of the beats show the chords in the new key, and a line under them says so (3.5.0:
+  unless *Transpose chords*, under *Key*, is unticked: the audio alone moves, for playing
+  with a capo, and the chords are shown, typed and exported for MuseScore as written, a line
+  saying so; ticked when a song opens the first time, kept with the song, `practice.
+  transpose_chords: false` in the project when unticked, one step to undo); a
   chord typed then is kept in the song's own key, so the project saved is the same in any
   key and the chords move again with the next change of key. Only chord names move: a
   root (C to B, or DO to SI), its sharp or flat, what follows it as it is (m7, maj7,
@@ -985,9 +1016,14 @@ travel as files (for example over WhatsApp).
   Web, maps a track's key to the name given to it (one line, up to 40 characters); a
   track not listed shows its own name.
 - **The details of the chord chart** (2.16): `music.chart_credits`, written by EUTERIA Web,
-  holds those given of `title` (only when it is not the project's name), `subtitle`,
-  `composer`, `arranger`, `lyricist` and `copyright` (one line each, up to 120
-  characters); without it the chart is titled with the project's name.
+  holds those given of `title` (only when it is not the project's name), `subtitle` (no
+  longer shown since 3.5.0, kept), `composer`, `arranger`, `lyricist`, `copyright` and
+  (3.5.0) `transcriber` (one line each, up to 120 characters); without it the chart is
+  titled with the project's name.
+- **Bars fixed by hand** (3.5.0): `music.bar_fixes`, written only when there are some,
+  lists the bar lines added (`bar_line: true`) or taken away (`false`) by hand at a
+  `time` (seconds), over the bars the tempo, the meter and the parts make; `bars` holds
+  them already, so a reader that knows nothing of them has the same bars.
 - **The recording** (3.0): `music.recording`, written by EUTERIA Web, holds those given of
   `performer`, `album` and `year` (one line each); without it, the tags of the Original
   Track's file give them, if it has any.
@@ -1005,10 +1041,11 @@ those holding the longest word typed (at most 50), then keeps those holding them
 title and performer first, then those of about the same length as the song (within 3 s), then
 the most liked, then the newest. Each analysis shows its song and recording, its length beside
 the song's, as on the record or an arrangement, who published it (the public name) and when,
-its likes and what its author says of it; *Import* pastes it onto the song's bars (as *Analysis
-from a file*, its arrows too), ♡ likes it, *Report* sends a reason and a word, *Delete* (one's
-own) removes it after asking. *Publish*: off without bars or without the performer (the tooltip
-says which); the song, what it holds (bars, sections, chords), as on the record or *My own
+its likes and what its author says of it; *Import* pastes it onto the song's bars (its arrows
+too), ♡ likes it, *Report* (another's) sends a reason and a word. Nobody deletes an analysis from
+the app since 3.5.0, its author either: only the console of Firebase does, so that no account
+can empty the community. *Publish*: off without bars; pressed without the performer or who
+transcribed the song (*Song*), it asks for them; the song, what it holds (bars, sections, chords), as on the record or *My own
 arrangement*, a description, the public name (the one used last, or the account's); what goes
 online is the analysis as *Share analysis* makes it (never audio, never the notes) with the
 details of the song. The same song published again by its author, of the same kind, updates it
@@ -1016,9 +1053,9 @@ details of the song. The same song published again by its author, of the same ki
 from the click, the SDK being loaded as the view opens), or an email and a password: a new
 account gets a link to check its address (*I opened the link* reads the account again), needed
 to publish; *Forgot the password?* sends a link to choose a new one. Searching and importing need
-no account. *Account*: who is signed in, *Sign out*, *Delete the account* (with what it
-published; Firebase deletes only an account signed in a few minutes before, otherwise the window
-says to sign in again first). Errors are said in words (no connection, the free quota of the day
+no account. *Account*: who is signed in, *Sign out*, *Delete the account* (3.5.0: what it
+published stays in the community, with its public name; Firebase deletes only an account signed
+in a few minutes before, otherwise the window says to sign in again first). Errors are said in words (no connection, the free quota of the day
 used up, a refusal of the rules, a wrong password, Google's window blocked).
 
 The data, in Cloud Firestore: `analyses/{id}` `{v, title, performer, album, year, words,
@@ -1030,7 +1067,8 @@ reads the analyses; only someone signed in with an address checked (a Google acc
 writes, and only their own; every field checked (sizes, kinds); a new analysis at most a minute
 after the previous one (the user's `lastPublish`, written in the same batch); a like at most per
 person, its count moved by one with the like itself; reports written by whoever is signed in and
-read only in the console, where the owner of the project deletes what must go. The web settings
+read only in the console, where the owner of the project deletes what must go; an analysis is
+deleted only there (3.5.0: `allow delete: if false`). The web settings
 of Firebase in `src/community.js` are public by design: the rules guard the data. The free plan
 (Spark) is enough: 50,000 reads and 20,000 writes a day. The tests stand a fake driver in for
 Firebase, whose servers they cannot reach, and load the real SDK from its npm copy to check that

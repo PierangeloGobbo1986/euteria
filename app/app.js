@@ -167,6 +167,9 @@ const app = {
   picks: 0,
   barsPick: 0,
   rangePick: 0,
+  // 3.5.0: the chords follow the key (Transpose chords); off, the key moves
+  // the audio alone (a capo), the chords shown and exported as written.
+  chordsKey: true,
   copying: false,
   // The tuning of the open song (2.18, src/tuning.js), measured once its
   // panel is open: {state: "idle" | "measuring" | "done" | "none" (no clear
@@ -437,6 +440,7 @@ function rememberSettings() {
       names: namesDirty() ? Object.fromEntries(player.tracks.filter((t) => t.name).map((t) => [t.key, t.name])) : null,
       // The details of the chord chart, if they are not the file's (2.16).
       credits: creditsDirty() ? { ...app.credits } : null,
+      chordsKey: app.chordsKey,
     });
   }
 }
@@ -502,6 +506,7 @@ function songState() {
     takesDirty: recording.dirty,
     rate: player.rate,
     semitones: player.semitones,
+    chordsKey: app.chordsKey,
     cents: player.cents,
     loop: { ...player.loop },
     metro: {
@@ -577,6 +582,7 @@ function stateChanges(a, b) {
   if (sources) out.push("sources");
   if (a.rate !== b.rate) out.push("rate");
   if (a.semitones !== b.semitones) out.push("key");
+  if (a.chordsKey !== b.chordsKey) out.push("chordsKey");
   if (a.cents !== b.cents) out.push("cents");
   if (a.loop.on !== b.loop.on || a.loop.start !== b.loop.start || a.loop.end !== b.loop.end) out.push("loop");
   const m = a.metro;
@@ -634,6 +640,7 @@ async function restoreState(s, fields) {
   if (has("takes") || fields.some((f) => f.startsWith("sync:"))) recording.dirty = s.takesDirty;
   if (has("rate")) player.setRate(s.rate, true);
   if (has("key")) player.setSemitones(s.semitones, true);
+  if (has("chordsKey")) app.chordsKey = s.chordsKey !== false;
   if (has("cents")) player.setCents(s.cents, true);
   if (has("loop")) player.setLoop(s.loop, true);
   if (fields.some((f) => METRO_FIELD.test(f))) {
@@ -845,6 +852,7 @@ async function openSong(file, origin) {
     if (edits) app.grid = applyGridEdits(app.grid, edits, song.duration);
     const practice = (song.manifest && song.manifest.practice) || {};
     app.gridVisible = saved && typeof saved.grid === "boolean" ? saved.grid : practice.grid_visible !== false;
+    app.chordsKey = saved && typeof saved.chordsKey === "boolean" ? saved.chordsKey : practice.transpose_chords !== false;
     // The tempo and chord detection: the one kept in this browser (found
     // since the song was last saved), else the file's.
     const inFile = readAnalysis(song.manifest);
@@ -1736,7 +1744,8 @@ function updateLibraryHint() {
 
 const PICK = {
   audio: { description: () => tr("Audio files"), accept: { "audio/*": AUDIO_EXTENSIONS.map((e) => `.${e}`) }, input: `audio/*,${AUDIO_EXTENSIONS.map((e) => `.${e}`).join(",")}` },
-  project: { description: () => tr("EUTERIA projects"), accept: { "application/x-euteria": [".euteria", ".musicproj"] }, input: ".euteria,.musicproj" },
+  // 3.5.0: an analysis shared on its own too (into the song open).
+  project: { description: () => tr("EUTERIA projects"), accept: { "application/x-euteria": [".euteria", ".musicproj", ".euteria-analysis"] }, input: ".euteria,.musicproj,.euteria-analysis" },
 };
 
 // kind: "audio" (Open MP3 / audio) or "project" (Open EUTERIA project).
@@ -2087,6 +2096,14 @@ function buildControls() {
   }
   $("tempo-box").append(f.tempo.el);
   f.key = keyField({ label: tr("Key"), min: KEY_RANGE[0], max: KEY_RANGE[1], onChange: (v) => player.setSemitones(v) });
+  // Transpose chords (3.5.0): one step to undo, kept with the song.
+  $("key-chords").addEventListener("change", (e) => {
+    if (!player.song) return;
+    app.chordsKey = !!e.target.checked;
+    editor.commitInput();
+    settingsChanged();
+    scheduleUi();
+  });
   $("key-box").append(f.key.el);
   // The fine tuning (2.18): ◀ ▶ either side of the tuner's scale, the cents beside it.
   f.tuning = tunerField({ label: tr("Tuning"), min: CENTS_RANGE[0], max: CENTS_RANGE[1], onChange: (v) => player.setCents(v) });
@@ -2179,10 +2196,13 @@ function buildControls() {
       app.barsPick = ++app.picks;
       if (app.timeline.clipSel.length) app.timeline.setClipSelection([]);
     },
+    // The stretch chosen in the Bars lane, when it came after the bars
+    // selected (3.5.0: what the corrections by hand act on).
+    barRange: () => (app.timeline.range && app.rangePick > app.barsPick ? { ...app.timeline.range } : null),
     showTools: showBarTools,
   });
   // The community (3.3): searched and published in its window; the analysis
-  // goes in and out as Share analysis and Analysis from a file have it.
+  // goes in and out as Share analysis and the Open of an analysis have it.
   community = new CommunityFlow({
     app,
     player,
@@ -2976,10 +2996,13 @@ async function shareSelected() {
 // share sheet on a smartphone that can share it, downloaded elsewhere.
 //
 // The details of the song (Song, the first group of the card; 2.16 for those
-// of the chart, 3.0 for the others): Title (the song's name until another is
-// typed; emptied, the song's name again), Subtitle, Lyricist, Composer,
-// Arranger, Copyright, at the top of the chart; Performer, Album and Year,
-// which recording it is. Each change is one step to undo and a change to
+// of the chart, 3.0 for the others; 3.5.0: in rows of three, Title, Album,
+// Year; Composer, Performer, Transcribed by; Arranger, Lyricist, Copyright):
+// Title (the song's name until another is typed; emptied, the song's name
+// again), Composer, Arranger, Lyricist and Copyright at the top of the chart,
+// Transcribed by as its subtitle ("Transcribed by: name"; the Subtitle of
+// before, no longer shown, kept); Performer, Album and Year, which recording
+// it is. Each change is one step to undo and a change to
 // save, kept in this browser until it is saved in the project
 // (music.chart_credits, music.recording). The tags of the audio file
 // (src/tags.js) fill those still empty as the song opens (withTags()).
@@ -3010,6 +3033,7 @@ function wireChart() {
   $("export-chart").addEventListener("click", exportChart);
   for (const k of DETAIL_FIELDS) {
     const input = $(`credit-${k}`);
+    if (!input) continue; // the subtitle, no longer shown (3.5.0)
     input.addEventListener("change", () => setCredit(k, input.value));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -3066,6 +3090,7 @@ function setCredit(k, value) {
 function renderCredits(all = false) {
   for (const k of DETAIL_FIELDS) {
     const input = $(`credit-${k}`);
+    if (!input) continue;
     input.disabled = !player.song;
     if (!all && document.activeElement === input) continue;
     const v = shownCredit(k);
@@ -3081,10 +3106,11 @@ async function exportChart() {
   if (typing) setCredit(typing, $(`credit-${typing}`).value);
   const c = app.credits;
   const title = c.title || player.song.title || "EUTERIA";
-  const shift = player.semitones;
+  const shift = app.chordsKey ? player.semitones : 0; // 3.5.0: as written, with Transpose chords off
   const xml = chartXml({
     title,
-    subtitle: c.subtitle || "",
+    // 3.5.0: who transcribed it, as the subtitle (else the subtitle of before).
+    subtitle: c.transcriber ? tr("Transcribed by: {name}", { name: c.transcriber }) : c.subtitle || "",
     composer: c.composer || "",
     arranger: c.arranger || "",
     lyricist: c.lyricist || "",
@@ -3114,10 +3140,11 @@ async function exportChart() {
 //
 // Share analysis (File export and sharing) makes a small file of the bars,
 // the sections, the chords and the details of the song, and hands it on (the
-// share sheet of the phone, or a download). Analysis from a file (Song
-// analysis) puts one into the song open (3.2: onto its own bars); the Open of
-// a file does too. One step to undo; the arrows that come up then move what
-// it pasted, a beat or a bar at a time, in the same step.
+// share sheet of the phone, or a download). The Open of such a file (Open
+// EUTERIA project, or dropped on the page; 3.5.0: Analysis from a file, the
+// button, is gone) puts it into the song open (3.2: onto its own bars). One
+// step to undo; the arrows that come up then move what it pasted, a beat or
+// a bar at a time, in the same step.
 
 // Its title, as the details give it.
 const shownTitle = () => app.credits.title || (player.song && player.song.title) || "EUTERIA";
@@ -3152,12 +3179,29 @@ function shareAnalysis() {
   sendAnalysis(analysisFile());
 }
 
+// Publish to the community (3.5.0): the performer (the community finds songs
+// by their title and performer) and who transcribed the song first, asked
+// for in Song when missing; then its window.
+function publishCommunity() {
+  if (!player.song || !app.grid.bars.length) return;
+  commitDetails();
+  const missing = ["performer", "transcriber"].filter((k) => !(app.credits[k] || "").trim());
+  if (missing.length) {
+    const said = missing.length === 2 ? tr("Write the performer and who transcribed it (Transcribed by) in Song first: the community finds songs by their title and performer, and says who transcribed each.") : missing[0] === "performer" ? tr("Write the performer in Song first: the community finds songs by their title and performer.") : tr("Write who transcribed it (Transcribed by) in Song first: the community says who transcribed each song.");
+    notice(said, "error", 8000);
+    const field = $(`credit-${missing[0]}`);
+    if (field) field.focus();
+    return;
+  }
+  community.openPublish();
+}
+
 function offerAnalysis(file) {
   notice(tr("The analysis of {title} is ready.", { title: shownTitle() }), "ok", 0, null, { label: tr("Share"), run: () => sendAnalysis(file) });
 }
 
 async function sendAnalysis(file) {
-  const said = tr("Analysis ready: {name}. Whoever has the same recording imports it into theirs with Analysis from a file, in Song analysis.", { name: file.name });
+  const said = tr("Analysis ready: {name}. Whoever has the same recording opens it, with the song open, with Open EUTERIA project.", { name: file.name });
   if (shareMode() === "share") {
     try {
       await navigator.share({ files: [file], title: shownTitle() });
@@ -3177,11 +3221,6 @@ async function sendAnalysis(file) {
   countEvent("analysis-shared");
 }
 
-function pickAnalysis() {
-  if (!player.song || app.sharingAnalysis || player.busy) return;
-  $("analysis-input").click();
-}
-
 async function importAnalysis(file) {
   let shared;
   try {
@@ -3190,7 +3229,9 @@ async function importAnalysis(file) {
     notice(error.message, "error", 8000);
     return;
   }
-  pasteAnalysis(shared, shared.details.title || file.name.replace(/\.[^.]*$/, ""));
+  // 3.5.0: opened with Open EUTERIA project, from the library on a
+  // smartphone too: the song it went into is shown.
+  if (pasteAnalysis(shared, shared.details.title || file.name.replace(/\.[^.]*$/, "")) && app.view !== "player") showView("player");
 }
 
 // An analysis (src/shared.js readAnalysis()) put into the song open: its
@@ -3308,6 +3349,7 @@ function practiceState() {
     cents: player.cents,
     loop: player.loop,
     gridVisible: app.gridVisible,
+    chordsKey: app.chordsKey,
     tracks: player.tracks.map((t) => ({ key: t.key, on: t.on, gain: t.gain, clips: clipsToManifest(t.clips, sr), name: t.name || null, sourceOnly: !!t.sourceOnly })),
     credits: { ...app.credits },
   };
@@ -4485,8 +4527,13 @@ function updateUi() {
   setText(findChordsBtn, here ? tr("Detect chords from here") : tr("Detect chords"));
   setAttr(findChordsBtn, "title", here ? tr("Find the chords from bar {bar} on: the bars before it keep theirs", { bar: barHere }) : tr("Find the chords of the song and write them in the bars"));
   // The chords follow the key: shown, and typed, in the key of now.
-  app.timeline.setChordShift(player.semitones);
-  editor.setShift(player.semitones);
+  // 3.5.0: not with Transpose chords off (the audio alone moves).
+  const chordShift = app.chordsKey ? player.semitones : 0;
+  app.timeline.setChordShift(chordShift);
+  editor.setShift(chordShift, player.semitones);
+  const keyChords = $("key-chords");
+  if (keyChords.checked !== app.chordsKey) keyChords.checked = app.chordsKey;
+  keyChords.disabled = !song;
 
   const lp = player.loop;
   const quick = $("loop-quick");
@@ -4541,22 +4588,19 @@ function updateUi() {
   const shareAText = app.sharingAnalysis ? tr("Preparing…") : shareWay === "share" ? tr("Share analysis…") : tr("Download analysis");
   if (shareA.textContent !== shareAText) shareA.textContent = shareAText;
   shareA.disabled = !song || busy || app.sharingAnalysis || !app.grid.bars.length;
-  const shareATip = song && !app.grid.bars.length ? tr("This song has no bars yet: the analysis is made of them.") : tr("The bars, sections and chords of the song and its details, without the audio: a small file for whoever has the same recording, who imports it into theirs (Song analysis, Import)");
+  const shareATip = song && !app.grid.bars.length ? tr("This song has no bars yet: the analysis is made of them.") : tr("The bars, sections and chords of the song and its details, without the audio: a small file for whoever has the same recording, who opens it with the song open (Open EUTERIA project)");
   if (shareA.title !== shareATip) shareA.title = shareATip;
-  $("import-analysis").disabled = !song || busy || app.sharingAnalysis;
   // The community (3.3): searched from Song analysis, published from here
-  // (bars, and the title and performer the community finds songs by).
+  // (bars; 3.5.0: pressed without the performer or who transcribed it, it
+  // asks for them, publishCommunity()).
   $("community-search").disabled = !song || busy;
   const publish = $("community-publish");
-  const performer = !!(app.credits.performer || "").trim();
-  publish.disabled = !song || busy || !app.grid.bars.length || !performer;
+  publish.disabled = !song || busy || !app.grid.bars.length;
   const publishTip = !song
     ? ""
     : !app.grid.bars.length
       ? tr("This song has no bars yet: the analysis is made of them.")
-      : !performer
-        ? tr("Write the performer in Song (this tab) first: the community finds songs by their title and performer.")
-        : tr("Publish the analysis of this song in the community: its bars, sections and chords and its details, never its audio");
+      : tr("Publish the analysis of this song in the community: its bars, sections and chords and its details, never its audio. It needs the performer and who transcribed it (Song).");
   if (publish.title !== publishTip) publish.title = publishTip;
   // The arrows of the import (3.2): while what it pasted is as it left it.
   const shifting = pasteActive();
@@ -4672,19 +4716,13 @@ function wire() {
   $("save-top").addEventListener("click", () => saveSong());
   $("share-song").addEventListener("click", shareProject);
   $("share-analysis").addEventListener("click", shareAnalysis);
-  $("import-analysis").addEventListener("click", pickAnalysis);
   $("community-search").addEventListener("click", () => community.openSearch());
-  $("community-publish").addEventListener("click", () => community.openPublish());
+  $("community-publish").addEventListener("click", publishCommunity);
   // The arrows of the import (3.2): a bar (chords and sections) or a beat (the chords) earlier or later.
   $("shift-bar-back").addEventListener("click", () => shiftImport(-1, 0));
   $("shift-beat-back").addEventListener("click", () => shiftImport(0, -1));
   $("shift-beat-on").addEventListener("click", () => shiftImport(0, 1));
   $("shift-bar-on").addEventListener("click", () => shiftImport(1, 0));
-  $("analysis-input").addEventListener("change", (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (file) importAnalysis(file);
-  });
   $("save-as").addEventListener("click", saveAsNew);
   $("new-project").addEventListener("click", newEmptyProject);
   $("new-project-phone").addEventListener("click", newEmptyProject);

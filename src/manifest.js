@@ -69,6 +69,9 @@ function practiceFields(base, grid, state) {
   else delete out.track_sources_only;
   if (state.cents) out.transpose_cents = state.cents;
   else delete out.transpose_cents;
+  // 3.5.0: the chords not transposed with the key (a capo), only when so.
+  if (state.chordsKey === false) out.transpose_chords = false;
+  else delete out.transpose_chords;
   return out;
 }
 

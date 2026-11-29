@@ -28,7 +28,7 @@
 // off (when on: clicks for 4 bars, then 2 silent, not at random):
 // songDefaults().
 
-import { METERS, barMeter, barShape, allParts } from "./grid.js";
+import { METERS, barMeter, barShape, allParts, shaped } from "./grid.js";
 
 const KEY = "euteria-metronome";
 // The settings' version: what a silent bar silences was kept from 2.0 on (by
@@ -144,7 +144,7 @@ export function metronomeClicks(grid, found, pattern, until = 0) {
   const beats = grid && grid.beats ? grid.beats : [];
   const bars = grid && grid.bars ? grid.bars : [];
   if (beats.length < 2) return null;
-  if (grid.parts && grid.parts.length) return partClicks(grid, found, pattern, until);
+  if (shaped(grid)) return partClicks(grid, found, pattern, until);
   const perBar = beatsPerBar(grid.meter);
   const period = grid.bpm > 0 ? 60 / grid.bpm : (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
   const kinds = patternFor(grid.meter, pattern);
@@ -259,7 +259,7 @@ function partClicks(grid, found, pattern, until) {
 // Index in allParts() of the part of time t.
 function partIndex(grid, t) {
   let p = 0;
-  grid.parts.forEach((x, k) => t >= x.at - 1e-6 && (p = k + 1));
+  (grid.parts || []).forEach((x, k) => t >= x.at - 1e-6 && (p = k + 1));
   return p;
 }
 
