@@ -1744,8 +1744,11 @@ function updateLibraryHint() {
 
 const PICK = {
   audio: { description: () => tr("Audio files"), accept: { "audio/*": AUDIO_EXTENSIONS.map((e) => `.${e}`) }, input: `audio/*,${AUDIO_EXTENSIONS.map((e) => `.${e}`).join(",")}` },
-  // 3.5.0: an analysis shared on its own too (into the song open).
-  project: { description: () => tr("EUTERIA projects"), accept: { "application/x-euteria": [".euteria", ".musicproj", ".euteria-analysis"] }, input: ".euteria,.musicproj,.euteria-analysis" },
+  // An analysis shared on its own (into the song open) only where the input
+  // is used (3.5.1): Chrome and Edge take in their dialog only extensions of
+  // letters, digits, + and . (16 at most) and refuse the whole dialog for
+  // .euteria-analysis, the projects too. It is dropped on the page there.
+  project: { description: () => tr("EUTERIA projects"), accept: { "application/x-euteria": [".euteria", ".musicproj"] }, input: ".euteria,.musicproj,.euteria-analysis" },
 };
 
 // kind: "audio" (Open MP3 / audio) or "project" (Open EUTERIA project).

@@ -247,11 +247,15 @@ tags give is the song's own, not a change to save; it goes into the project at t
 the song and its details, without any audio and without the notes (they stay in
 EUTERIA): on the phone the share sheet takes it (Safari; elsewhere, and on a computer,
 *Download analysis* saves it), to send to whoever has the same recording. Opened with the
-song open (*Open EUTERIA project*, whose dialog shows these files too since 3.5.0; on the
-phone the same button of the library, the song then shown again), or dropped on the page, it goes into the song open
-(`src/shared.js`). Until 3.4 a button of its own, *Analysis from a file…*, in the group
-*Import* of *Song analysis*, did the same: it is gone, the community being where analyses
-are found, and the Open of the file enough for one sent privately. Its chords
+song open, dropped on the page (on the phone, *Open EUTERIA project* in the library, the song
+then shown again; on a computer whose browser has no file dialog of its own, Safari or
+Firefox, *Open EUTERIA project* too), it goes into the song open (`src/shared.js`). Until
+3.4 a button of its own, *Analysis from a file…*, in the group *Import* of *Song analysis*,
+did the same: it is gone, the community being where analyses are found. 3.5.0 listed these
+files in the dialog of *Open EUTERIA project* too, which Chrome and Edge refuse: their
+dialog takes extensions of letters, digits, + and . only (16 characters at most), and for
+`.euteria-analysis` they refused the whole dialog, the projects too; 3.5.1 took it out
+again, and a test opens the real dialogs of Chromium. Its chords
 and sections are pasted onto the song's own bars: the tempo, the meter, the bars and the
 notes of the song stay, as its own tempo detection (or the hand) made them on its own copy
 of the recording, so that silence before the music, another master or another rip change
