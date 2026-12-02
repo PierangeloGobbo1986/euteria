@@ -132,7 +132,8 @@ took it out of the file (a take is then encoded again, a stem or the Original Tr
 the MP3 its file had; it goes back in at the next *Save*); a take being recorded that
 needs that memory takes it back, and the oldest steps go with it.
 
-In both layouts: tracks on and off (*All stems*, *Original only*), volumes up to 200%
+In both layouts: tracks on and off (*All stems*, *Original only*; 3.6.0: both turn the takes
+off, to be turned on again one by one), volumes up to 200%
 (+20 dB, − and + by 5%, as the tempo), tempo 50-200%, key ±12 semitones (drums
 excluded) and its fine tuning ±50 cents (2.18, below), a loop with its start and end. Every track card has a grip (⠿) at its left:
 dragging it puts the track elsewhere, the Original Track and the takes as the stems, and
@@ -226,13 +227,17 @@ the chord chart (2.16, before 3.0 beside *Export for MuseScore*), *Transcribed b
 subtitle (*Transcribed by: name*, in the language of the app); Performer, Album and Year
 say which recording the song is. The *Subtitle* of before 3.5.0 is no longer shown: kept in
 the project, it is still the chart's subtitle when no one is named in *Transcribed by*.
-*Publish to the community* asks for the performer and for who transcribed the song (a
-message, the cursor in the empty field) before its window opens. In a window too narrow
+*Publish to the community* asks for the composer and for who transcribed the song (3.6.0;
+the performer before; a message, the cursor in the empty field) before its window opens, the
+title being always there (the song's name). The composer and the performer go together
+(3.6.0): one given (typed, read from the tags, brought by an analysis), the other still empty
+takes the same, as is most often so; either is changed after as one likes (a standard: its
+composer is not its performer). In a window too narrow
 for the four groups of the tab in one row, the fields get narrower. On the phone the title
 has a line of its own, the others go two by two in that order, each named over it. As a song opens, what its audio file says of
 itself fills the fields still empty (`src/tags.js`): the artist (or the album's artist),
-the album, the year (four digits, from a date too), and the title when it is not the
-song's name (a file named *01 Back to Black.mp3* tagged *Back to Black*). It reads the ID3
+the album, the year (four digits, from a date too), the composer (3.6.0: ID3 `TCOM`, MP4
+`©wrt`, Vorbis `COMPOSER`), and the title when it is not the song's name (a file named *01 Back to Black.mp3* tagged *Back to Black*). It reads the ID3
 tags of MP3 and AAC (2.2, 2.3 and 2.4; ID3v1 at the end of an MP3 when there is nothing
 else; in WAV and AIFF, their ID3 chunk), the iTunes atoms of MP4 and M4A (wherever the
 file has them, at its end too), the Vorbis comments of FLAC, Ogg Vorbis and Opus, the
@@ -241,12 +246,12 @@ between them skipped. A project reads the tags of its Original Track's file. Wha
 tags give is the song's own, not a change to save; it goes into the project at the next
 *Save*.
 
-**The analysis shared on its own** (3.1.0; imported onto the song's own bars since 3.2.0).
-*Share analysis…*, in the group *Project* of the same tab, makes a small file
+**The analysis on its own** (3.1.0; imported onto the song's own bars since 3.2.0). From
+3.1 to 3.5, *Share analysis…*, in the group *Project* of the same tab, made a small file
 (`.euteria-analysis`, JSON, some kilobytes) with the bars, the sections and the chords of
-the song and its details, without any audio and without the notes (they stay in
-EUTERIA): on the phone the share sheet takes it (Safari; elsewhere, and on a computer,
-*Download analysis* saves it), to send to whoever has the same recording. Opened with the
+the song and its details, without any audio and without the notes, to send to whoever had
+the same recording. 3.6.0 took the button away: the community passes analyses on (*Publish
+to the community*, *Search the community*), made of the same. A file of before, with the
 song open, dropped on the page (on the phone, *Open EUTERIA project* in the library, the song
 then shown again; on a computer whose browser has no file dialog of its own, Safari or
 Firefox, *Open EUTERIA project* too), it goes into the song open (`src/shared.js`). Until
@@ -280,7 +285,27 @@ fingerprint left unread).
 
 *Export for MuseScore* (2.8), in the same tab, writes the bars and chords as a chord chart
 in MusicXML, in the key of now, with a new line after *Bars per line* and at each
-section. A grid in parts (3.4.0) is written with its changes: the time signature where the
+section. Made compact (3.6.0, `chartPlan()` in `src/musicxml.js`): it starts at the first
+bar with a chord (or the first section, when that comes before: an intro of drums alone,
+named) and ends at the last one (or the last section); the one bar with chords right before
+the first section, that section starting after it, is a pickup, written from its first
+chord on (a beat when the band comes in on the 4th, three on the 2nd), a measure outside the
+count (`implicit`); the measures are numbered from 1. *Repeats* (on until turned off, beside
+*Bars per line*, kept in the browser): a section, or a run of sections, played again the same
+one after the other (the same name, the same chords on the same beats, the same bars) is
+written once between repeat signs, *x3* written over its end when played more than twice
+(`times`); two the same but for their last bar or two, with first and second endings; inside
+a section, or a stretch without one, a run of bars played again (4 + 4 the same, a vamp of two
+bars, the form of a tune and its solos) between repeat signs, or with endings when only its
+end differs: a run saving two bars at least, a bar alone played three times at least, never
+bars without chords; repeats are never nested, and the names of the sections folded are
+joined (*Verse 1-2*). *Optimize* (on too): each section on lines of its own, its measures
+spread evenly over lines of up to one more than *Bars per line* (with 4: 5 on one line, 6 as
+3 + 3, 10 as 5 + 5, 12 as 4 + 4 + 4), the pickup on the first. Without either the chart is
+written as before (but trimmed, and the pickup). The slashes are Bs on the middle line,
+flat in a key with flats (3.6.0: no natural sign on them in F, B♭…). Checked by the tests
+against music21 (the repeats played out give the chart written in full) and MuseScore 3,
+which opens and prints them. A grid in parts (3.4.0) is written with its changes: the time signature where the
 meter changes, the tempo where a part starts at another tempo, a bar shorter than its
 meter with as many beats as it has (2/4 for two beats of a 4/4), a bar longer, a stop,
 in its meter with a fermata on its last beat. The chart takes the details of the chart where MuseScore reads them for
@@ -1038,33 +1063,39 @@ group *Project* of *File export and sharing*, open one window with four views. N
 community is asked for before the window opens (no search when a song opens): then the SDK of
 Firebase is loaded from Google's site (13.3.0: Firebase Authentication and the Lite SDK of Cloud
 Firestore, some 400 KB, cross-origin modules that `sw.js` leaves alone). *Search*: the title and
-the performer of the song (*Song*, in *File export and sharing*) searched at once, the words free
-to change. Each record holds the words of its title and performer (lower case, no accents, no
+the performer of the song (*Song*, in *File export and sharing*; the title alone without one)
+searched at once, the words free to change. Each record holds the words of its title, performer
+and (3.6.0) composer (lower case, no accents, no
 brackets, no featured artist, no track number, no little words: `wordsOf()`), and a search reads
 those holding the longest word typed (at most 50), then keeps those holding them all, the same
 title and performer first, then those of about the same length as the song (within 3 s), then
 the most liked, then the newest. Each analysis shows its song and recording, its length beside
-the song's, as on the record or an arrangement, who published it (the public name) and when,
+the song's, as on the record or an arrangement, who transcribed it (3.6.0; before, the public
+name of who published it) and when,
 its likes and what its author says of it; *Import* pastes it onto the song's bars (its arrows
 too), ♡ likes it, *Report* (another's) sends a reason and a word. Nobody deletes an analysis from
 the app since 3.5.0, its author either: only the console of Firebase does, so that no account
-can empty the community. *Publish*: off without bars; pressed without the performer or who
-transcribed the song (*Song*), it asks for them; the song, what it holds (bars, sections, chords), as on the record or *My own
-arrangement*, a description, the public name (the one used last, or the account's); what goes
-online is the analysis as *Share analysis* makes it (never audio, never the notes) with the
-details of the song. The same song published again by its author, of the same kind, updates it
-(*Update*, with the date it was published). *Sign in*: with Google (its window opens straight
+can empty the community. *Publish*: off without bars; pressed without the composer or who
+transcribed the song (*Song*), it asks for them (*Transcribed by* empty takes first the name
+last typed there in this browser: one's own, as a rule, not one brought by an analysis); the
+song, what it holds (bars, sections, chords), as on the record or *My own arrangement*, a
+description, and who transcribed it, the name shown beside the analysis (3.6.0: the public
+name chosen apart, the account's Google name to start with, is gone); what goes online is the
+analysis (never audio, never the notes) with the details of the song. The same song (the same
+title and performer, the composers not different) published again by its author, of the same
+kind, updates it (*Update*, with the date it was published; `sameSong()`). *Sign in*: with Google (its window opens straight
 from the click, the SDK being loaded as the view opens), or an email and a password: a new
 account gets a link to check its address (*I opened the link* reads the account again), needed
 to publish; *Forgot the password?* sends a link to choose a new one. Searching and importing need
 no account. *Account*: who is signed in, *Sign out*, *Delete the account* (3.5.0: what it
-published stays in the community, with its public name; Firebase deletes only an account signed
+published stays in the community, with who transcribed it; Firebase deletes only an account signed
 in a few minutes before, otherwise the window says to sign in again first). Errors are said in words (no connection, the free quota of the day
 used up, a refusal of the rules, a wrong password, Google's window blocked).
 
-The data, in Cloud Firestore: `analyses/{id}` `{v, title, performer, album, year, words,
-titleKey, duration, bpm, meter, kind ("record" or "arrangement"), note, analysis (the
-`.euteria-analysis` as JSON text), owner, ownerName, created, updated, likes}`,
+The data, in Cloud Firestore: `analyses/{id}` `{v, title, performer (3.6.0: may be empty,
+with the composer given), composer (3.6.0), album, year, words, titleKey, duration, bpm,
+meter, kind ("record" or "arrangement"), note, analysis (the `.euteria-analysis` as JSON
+text), owner, ownerName (3.6.0: who transcribed it), created, updated, likes}`,
 `analyses/{id}/likes/{uid}`, `reports/{id}` `{analysis, by, reason, at}` and `users/{uid}`
 `{name, lastPublish}`. The rules (`firestore.rules`, pasted in the console of Firebase): anyone
 reads the analyses; only someone signed in with an address checked (a Google account always is)

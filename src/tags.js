@@ -1,4 +1,5 @@
-// What an audio file says of itself (3.0): its title, artist, album and year,
+// What an audio file says of itself (3.0): its title, artist, album and year
+// (3.6.0: and its composer, where it says it),
 // from its tags, so that the details of a song opened from it (Song, in File
 // export and sharing) fill in by themselves. ID3 (MP3 and AAC, and the ID3
 // chunk of WAV and AIFF; the old ID3v1 at the end of an MP3 when nothing else
@@ -9,8 +10,9 @@
 //
 // readTags(file): a File (a Blob) or the bytes of one (a Uint8Array). Resolves
 // with {title, artist, album, year} (each a string or null; the artist of the
-// album when the track has none, the year as four digits), or null when the
-// file says none of them, or cannot be read.
+// album when the track has none, the year as four digits; 3.6.0: composer as
+// well, only when the file gives one), or null when the file says none of
+// them, or cannot be read.
 
 const MAX_READ = 16 * 1024 * 1024; // a tag (pictures and all), or the atoms of an MP4, read at most
 const OGG_READ = 2 * 1024 * 1024; // the start of an Ogg file, where its comments are
@@ -41,9 +43,11 @@ const ID3_FRAMES = {
   TORY: "firstYear",
   TOR: "firstYear",
   TDOR: "firstYear",
+  TCOM: "composer",
+  TCM: "composer",
 };
-const MP4_ITEMS = { "©nam": "title", "©ART": "artist", aART: "albumArtist", "©alb": "album", "©day": "year" };
-const COMMENTS = { TITLE: "title", ARTIST: "artist", ALBUMARTIST: "albumArtist", "ALBUM ARTIST": "albumArtist", ALBUM: "album", DATE: "year", YEAR: "year", ORIGINALDATE: "firstYear", ORIGINALYEAR: "firstYear" };
+const MP4_ITEMS = { "©nam": "title", "©ART": "artist", aART: "albumArtist", "©alb": "album", "©day": "year", "©wrt": "composer" };
+const COMMENTS = { TITLE: "title", ARTIST: "artist", ALBUMARTIST: "albumArtist", "ALBUM ARTIST": "albumArtist", ALBUM: "album", DATE: "year", YEAR: "year", ORIGINALDATE: "firstYear", ORIGINALYEAR: "firstYear", COMPOSER: "composer" };
 const INFO = { INAM: "title", IART: "artist", IPRD: "album", ICRD: "year" };
 
 export async function readTags(file) {
@@ -92,7 +96,9 @@ function yearOf(value) {
 
 function tidy(t) {
   const out = { title: clean(t.title), artist: clean(t.artist) || clean(t.albumArtist), album: clean(t.album), year: yearOf(t.year) || yearOf(t.firstYear) };
-  return out.title || out.artist || out.album || out.year ? out : null;
+  const composer = clean(t.composer);
+  if (composer) out.composer = composer;
+  return out.title || out.artist || out.album || out.year || composer ? out : null;
 }
 
 // Bytes as text: UTF-8, else Latin-1 (old taggers).

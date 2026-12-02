@@ -7,8 +7,8 @@ rules_version = '2';
 // checked (a Google account always is), writes, and only their own. A publication
 // a minute at most; a like at most per person and analysis; reports written by
 // whoever is signed in and read only in the console. Nobody deletes an analysis
-// from the app, its author either (3.5.0): only the console does. Anything else is
-// refused.
+// from the app, its author either (3.5.0): only the console does. The performer may
+// be empty, with the composer given (3.6.0). Anything else is refused.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -34,11 +34,13 @@ service cloud.firestore {
 
     // An analysis as its author writes it (created or updated now).
     function analysis(d) {
-      return d.keys().hasOnly(['v', 'title', 'performer', 'album', 'year', 'words', 'titleKey', 'duration', 'bpm', 'meter', 'kind', 'note', 'analysis', 'owner', 'ownerName', 'created', 'updated', 'likes'])
+      return d.keys().hasOnly(['v', 'title', 'performer', 'composer', 'album', 'year', 'words', 'titleKey', 'duration', 'bpm', 'meter', 'kind', 'note', 'analysis', 'owner', 'ownerName', 'created', 'updated', 'likes'])
         && d.keys().hasAll(['v', 'title', 'performer', 'words', 'titleKey', 'duration', 'kind', 'analysis', 'owner', 'ownerName', 'created', 'updated', 'likes'])
         && d.v == 1
         && text(d.title, 200) && d.title.size() > 0
-        && text(d.performer, 200) && d.performer.size() > 0
+        && text(d.performer, 200)
+        && (!('composer' in d) || text(d.composer, 200))
+        && (d.performer.size() > 0 || d.get('composer', '').size() > 0)
         && (!('album' in d) || text(d.album, 200))
         && (!('year' in d) || text(d.year, 10))
         && d.words is list && d.words.size() <= 40

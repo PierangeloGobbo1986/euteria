@@ -475,8 +475,7 @@ button.step-btn .icon { width: 18px; height: 18px; }
 #find-chords { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg fill='black' stroke='none'%3E%3Cellipse cx='9' cy='18.2' rx='3.3' ry='2.3' transform='rotate%28-22 9 18.2%29'/%3E%3Cellipse cx='9' cy='12.6' rx='3.3' ry='2.3' transform='rotate%28-22 9 12.6%29'/%3E%3Cellipse cx='9' cy='7' rx='3.3' ry='2.3' transform='rotate%28-22 9 7%29'/%3E%3C/g%3E%3Cpath d='M12.1 17.6V2.5'/%3E%3C/svg%3E"); }
 #share-song { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12M7.5 7.5 12 3l4.5 4.5'/%3E%3Cpath d='M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7'/%3E%3C/svg%3E"); }
 #save-as { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M12 11v6M9 14h6'/%3E%3C/svg%3E"); }
-/* 3.1: the analysis shared (a page of bars and chords), and one brought in (an arrow into a tray). */
-#share-analysis { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M8.5 12h7M8.5 15h7M8.5 18h4'/%3E%3C/svg%3E"); }
+/* 3.1: an analysis brought in (an arrow into a tray). */
 #import-analysis { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v11M7.5 9.5 12 14l4.5-4.5'/%3E%3Cpath d='M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4'/%3E%3C/svg%3E"); }
 #community-search { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M3.5 19a5.5 5.5 0 0 1 9.6-3.6'/%3E%3Ccircle cx='16.5' cy='15.5' r='3'/%3E%3Cpath d='m18.7 17.7 2.3 2.3'/%3E%3C/svg%3E"); }
 #community-publish { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 18H6.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.6 8.1 4.5 4.5 0 0 1 17.5 18H17'/%3E%3Cpath d='M12 20v-8M8.8 14.8 12 11.6l3.2 3.2'/%3E%3C/svg%3E"); }
@@ -573,6 +572,13 @@ button.step-btn .icon { width: 18px; height: 18px; }
 [data-layout=computer] #ribbon .credit:nth-child(n+7) > * { grid-row: 3; }
 [data-layout=computer] #ribbon .credit input { width: 100%; height: 22px; padding: 0 6px; font-size: 12px; border-radius: 6px; }
 [data-layout=computer] #ribbon .chart-row .num { height: 32px; }
+/* 3.6.0: Optimize and Repeats, one over the other beside Bars per line. */
+.chart-checks { display: flex; flex-direction: column; gap: 8px; }
+.chart-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.chart-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+[data-layout=phone] .chart-checks { flex-direction: row; flex-wrap: wrap; gap: 4px 18px; }
+[data-layout=phone] .chart-check { min-height: 44px; font-size: 15px; }
+[data-layout=phone] .chart-check input { width: 22px; height: 22px; }
 [data-layout=computer] #ribbon .chart-row .num input { width: 2em; font-size: 14px; }
 [data-layout=computer] #ribbon .key-group .rnote { max-width: 190px; }
 [data-layout=computer] #ribbon .tuner { gap: 4px; }
@@ -1450,6 +1456,8 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .community-about { margin-top: 16px; }
 .publish-song { margin: 0; font-size: 17px; font-weight: 650; }
 .publish-what { margin: 4px 0 0; }
+/* 3.6.0: who transcribed it, shown beside the analysis (in place of a public name). */
+.publish-by { margin: 12px 0 0; font-size: 15px; }
 .publish-again { margin: 8px 0 0; color: var(--gold); }
 .publish-kind { margin: 14px 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .publish-kind legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 13px; }

@@ -12,15 +12,16 @@
 // Firebase one, firebaseDriver(); the tests give one of their own), with plain
 // objects in and out:
 //
-// analyses/{id}: {v: 1, title, performer, album, year, words (the words of
-// the title and of the performer, as searched: wordsOf()), titleKey,
-// duration (s), bpm, meter, kind ("record": as on the record; "arrangement":
-// an arrangement of one's own), note (what its author says of it), analysis
-// (the file of the analysis, as JSON text), owner (who published it), ownerName
-// (the name they chose to show), created, updated, likes}; analyses/{id}/
-// likes/{uid}: a like of uid; reports/{id}: {analysis, by, reason, at}, read
-// only in the console of Firebase; users/{uid}: {name (the public name),
-// lastPublish}.
+// analyses/{id}: {v: 1, title, performer (3.6.0: may be empty), composer
+// (3.6.0), album, year, words (the words of the title, the performer and the
+// composer, as searched: wordsOf()), titleKey, duration (s), bpm, meter, kind
+// ("record": as on the record; "arrangement": an arrangement of one's own),
+// note (what its author says of it), analysis (the analysis, as JSON text),
+// owner (who published it), ownerName (the name shown beside it: 3.6.0, who
+// transcribed the song, Transcribed by; before, a public name chosen apart),
+// created, updated, likes}; analyses/{id}/likes/{uid}: a like of uid;
+// reports/{id}: {analysis, by, reason, at}, read only in the console of
+// Firebase; users/{uid}: {name (the name last shown), lastPublish}.
 
 export const FIREBASE = {
   // The SDK, from Google's site (cross-origin modules, left alone by sw.js).
@@ -83,18 +84,31 @@ export function wordsOf(...texts) {
 // A title as compared: its words in order.
 export const keyOf = (text) => bare(text).split(/[^a-z0-9]+/).filter(Boolean).join(" ");
 
+// The same song (3.6.0): the same title and performer (the performer may be
+// empty), the composers not different where both are given. One's own
+// analysis of it is updated when published again.
+export function sameSong(a, b) {
+  if (keyOf(a.title) !== keyOf(b.title) || keyOf(a.performer) !== keyOf(b.performer)) return false;
+  const ca = keyOf(a.composer);
+  const cb = keyOf(b.composer);
+  return !ca || !cb || ca === cb;
+}
+
 // The analyses found for a search (`query`: what was typed) ranked for the
-// song open (`mine`: {title, performer, duration}): those holding every word
-// typed, the same title and performer first, then those of about the same
-// length (the same recording, likely), then the liked ones, then the newest.
+// song open (`mine`: {title, performer, composer, duration}): those holding
+// every word typed, the same title, performer and composer first, then those
+// of about the same length (the same recording, likely), then the liked
+// ones, then the newest.
 export function rank(found, query, mine = {}) {
   const want = wordsOf(query);
   const title = keyOf(mine.title);
   const performer = keyOf(mine.performer);
+  const composer = keyOf(mine.composer);
   const score = (a) => {
     let s = 0;
     if (title && keyOf(a.title) === title) s += 4;
     if (performer && keyOf(a.performer) === performer) s += 2;
+    if (composer && keyOf(a.composer) === composer) s += 1;
     if (mine.duration > 0 && a.duration > 0 && Math.abs(a.duration - mine.duration) <= 3) s += 3;
     return s;
   };
@@ -106,19 +120,21 @@ export function rank(found, query, mine = {}) {
 }
 
 // What a publication holds (the analysis, as src/shared.js analysisJson()
-// makes it; the details of the song; kind; note; the public name): the fields
-// of its record.
+// makes it; the details of the song; kind; note; the name shown, 3.6.0 who
+// transcribed it): the fields of its record.
 export function entryOf({ data, details, kind, note, name }) {
   const title = String(details.title || "").trim().slice(0, 200);
   const performer = String(details.performer || "").trim().slice(0, 200);
+  const composer = String(details.composer || "").trim().slice(0, 200);
   const music = data.music || {};
   const entry = {
     v: 1,
     title,
     performer,
+    composer,
     album: String(details.album || "").trim().slice(0, 200),
     year: String(details.year || "").trim().slice(0, 10),
-    words: wordsOf(title, performer),
+    words: wordsOf(title, performer, composer),
     titleKey: keyOf(title).slice(0, 200),
     duration: Math.round((+data.duration || 0) * 1000) / 1000,
     bpm: +music.bpm > 0 ? Math.round(+music.bpm * 1000) / 1000 : null,

@@ -483,7 +483,7 @@ export class Player {
   }
 
   // Every stem on, the Original Track off; or the Original Track alone. The
-  // takes stay as they are.
+  // takes go off with either (3.6.0): one turns on those needed after.
   allStems() {
     this._only((t) => STEM_NAMES.includes(t.key));
   }
@@ -495,7 +495,7 @@ export class Player {
   _only(test) {
     if (this.busy) return;
     for (const t of this.tracks) {
-      if (t.take || t.sourceOnly) continue;
+      if (t.sourceOnly) continue;
       t.on = test(t);
       this.engine.setTrack(t.key, { on: t.on });
     }

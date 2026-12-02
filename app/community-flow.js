@@ -3,13 +3,15 @@
 // analysis, Import): what was typed (the song's title and performer to
 // start with) searched at once; each analysis found says its song, its
 // recording, how long it is (beside the song open), as on the record or an
-// arrangement, who published it and when, its likes and what its author says
-// of it; Import pastes it onto the song's bars (app/app.js pasteAnalysis():
+// arrangement, who transcribed it (3.6.0) and when, its likes and what its
+// author says of it; Import pastes it onto the song's bars (app/app.js pasteAnalysis():
 // the arrows then); ♥, and Report for another's. Nobody deletes an analysis
 // from the app (3.5.0): only the console of Firebase does (firestore.rules).
 // Publish (Publish to the community, File export and sharing):
-// the song, as on the record or an arrangement of one's own, a description,
-// the public name; the same song published again by its author updates it.
+// the song, as on the record or an arrangement of one's own, a description;
+// shown beside it, who transcribed it (Transcribed by, in Song: 3.6.0, the
+// public name chosen apart is gone); the same song published again by its
+// author updates it (sameSong()).
 // Sign in: with Google, or with an email and a password (a new account gets a
 // link to check its address, needed to publish). Account: sign out, delete
 // the account (what it published stays in the community, 3.5.0).
@@ -17,7 +19,7 @@
 // The SDK of Firebase loads when the window first opens; nothing of the
 // community is asked for before (no search when a song opens).
 
-import { firebaseDriver, wordsOf, keyOf, rank, entryOf, reasonOf, NAME_MAX } from "../src/community.js";
+import { firebaseDriver, wordsOf, rank, entryOf, reasonOf, sameSong, NAME_MAX } from "../src/community.js";
 import { analysisFrom } from "../src/shared.js";
 import { h, fmtTime } from "./controls.js";
 import { tr, trn, lang } from "../src/i18n.js";
@@ -38,9 +40,9 @@ function loadLiked() {
 export class CommunityFlow {
   // ctx: {app, player, notice(text, kind, ms), paste(shared, title) (puts an
   // analysis into the song open; returns whether it went in), analysisData()
-  // (the analysis of the song open), details() ({title, performer, album,
-  // year} of the song open), askYes({title, hint, ok}), countEvent(name),
-  // refreshPage()}.
+  // (the analysis of the song open), details() ({title, performer, composer,
+  // transcriber, album, year} of the song open), askYes({title, hint, ok}),
+  // countEvent(name), refreshPage()}.
   constructor(ctx) {
     this.ctx = ctx;
     this.makeDriver = () => firebaseDriver(); // the tests give their own
@@ -51,7 +53,6 @@ export class CommunityFlow {
     this.after = null; // the view to go back to once signed in
     this.results = [];
     this.existing = []; // the user's own analyses (those of the song open: sameAsMine())
-    this.nameFor = null; // the user the public name in the form is for
     this.liked = loadLiked();
     this.working = false;
   }
@@ -171,7 +172,7 @@ export class CommunityFlow {
 
   mine() {
     const d = this.ctx.details();
-    return { title: d.title, performer: d.performer, duration: this.ctx.player.song ? this.ctx.player.song.duration : 0 };
+    return { title: d.title, performer: d.performer, composer: d.composer, duration: this.ctx.player.song ? this.ctx.player.song.duration : 0 };
   }
 
   async openSearch() {
@@ -222,7 +223,7 @@ export class CommunityFlow {
     const yours = length && mine.duration > 0 ? tr("{length} (yours {mine})", { length, mine: fmtTime(mine.duration) }) : length;
     const meta = [rec.album, rec.year, yours, rec.kind === "arrangement" ? tr("Arrangement") : tr("As on the record"), rec.bpm ? `${Math.round(rec.bpm)} BPM` : ""].filter(Boolean).join(" · ");
     const when = rec.updated ? new Intl.DateTimeFormat(lang(), { dateStyle: "medium" }).format(new Date(rec.updated)) : "";
-    const by = [tr("by {name}", { name: rec.ownerName || "?" }), when].filter(Boolean).join(" · ");
+    const by = [tr("Transcribed by {name}", { name: rec.ownerName || "?" }), when].filter(Boolean).join(" · ");
     const liked = this.liked.has(rec.id);
     const like = h("button", { type: "button", class: `small cres-like${liked ? " on" : ""}`, "aria-pressed": String(liked), title: liked ? tr("You like it: click to take the like away") : tr("Like it (signed in)"), text: `${liked ? "♥" : "♡"} ${rec.likes || 0}` });
     const imp = h("button", { type: "button", class: "small primary", text: tr("Import") });
@@ -255,7 +256,7 @@ export class CommunityFlow {
     const li = h(
       "li",
       { class: "cres" },
-      h("div", { class: "cres-head" }, h("b", { class: "cres-title", text: rec.title }), h("span", { class: "cres-perf", text: rec.performer })),
+      h("div", { class: "cres-head" }, h("b", { class: "cres-title", text: rec.title }), h("span", { class: "cres-perf", text: rec.performer || rec.composer || "" })),
       h("div", { class: "cres-meta", text: meta }),
       h("div", { class: "cres-by", text: by })
     );
@@ -272,7 +273,7 @@ export class CommunityFlow {
       this.status("community-status", (error && error.message) || tr("This analysis cannot be read."), "error");
       return;
     }
-    const title = [rec.title, rec.performer].filter(Boolean).join(", ");
+    const title = [rec.title, rec.performer || rec.composer].filter(Boolean).join(", ");
     if (this.ctx.paste(shared, title)) {
       this.close();
       this.ctx.countEvent("community-imported");
@@ -330,7 +331,7 @@ export class CommunityFlow {
   sameAsMine() {
     const d = this.ctx.details();
     const k = this.kind();
-    return this.existing.find((a) => a.kind === k && keyOf(a.title) === keyOf(d.title) && keyOf(a.performer) === keyOf(d.performer)) || null;
+    return this.existing.find((a) => a.kind === k && sameSong(a, d)) || null;
   }
 
   async openPublish() {
@@ -361,19 +362,14 @@ export class CommunityFlow {
     $("publish-go").disabled = true;
     const u = this.user;
     try {
-      const [name, mine] = await Promise.all([this.driver.userName(u.uid), this.driver.mine(u.uid)]);
-      this.existing = mine;
-      if (this.nameFor !== u.uid || !$("publish-name").value.trim()) $("publish-name").value = (name || u.name || "").slice(0, NAME_MAX);
-      this.nameFor = u.uid;
+      this.existing = await this.driver.mine(u.uid);
     } catch (error) {
       this.existing = [];
       this.status("publish-status", this.said(error), "error");
     }
     // The user's own analysis of this song, the latest: its kind and description.
     const d = this.ctx.details();
-    const same = this.existing
-      .filter((a) => keyOf(a.title) === keyOf(d.title) && keyOf(a.performer) === keyOf(d.performer))
-      .sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
+    const same = this.existing.filter((a) => sameSong(a, d)).sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
     if (same) {
       const radio = document.querySelector(`input[name=publish-kind][value=${same.kind === "arrangement" ? "arrangement" : "record"}]`);
       if (radio) radio.checked = true;
@@ -387,7 +383,8 @@ export class CommunityFlow {
     const g = this.ctx.app.grid;
     const chords = [...g.chords.values()].reduce((n, slots) => n + slots.filter(Boolean).length, 0);
     const recording = [d.album, d.year].filter(Boolean).join(", ");
-    $("publish-song").textContent = `${d.title} · ${d.performer}${recording ? ` (${recording})` : ""}`;
+    $("publish-song").textContent = `${[d.title, d.performer || d.composer].filter(Boolean).join(" · ")}${recording ? ` (${recording})` : ""}`;
+    $("publish-by").textContent = tr("Shown as transcribed by {name} (Transcribed by, in Song).", { name: this.shownName() });
     $("publish-what").textContent = [trn(g.bars.length, "{n} bar", "{n} bars"), trn(g.sections.length, "{n} section", "{n} sections"), trn(chords, "{n} chord", "{n} chords")].join(" · ");
     const again = this.sameAsMine();
     $("publish-again").hidden = !again;
@@ -395,6 +392,12 @@ export class CommunityFlow {
     $("publish-go").textContent = again ? tr("Update") : tr("Publish");
     $("publish-note").placeholder = this.kind() === "arrangement" ? tr("For example: what changes from the record, the key it is in.") : tr("For example: the chords as on the record; the solo is not marked.");
     $("publish-go").disabled = !this.signedIn;
+  }
+
+  // The name shown beside the analysis (3.6.0): who transcribed it, as
+  // Song has it (so long as the community keeps).
+  shownName() {
+    return String(this.ctx.details().transcriber || "").trim().slice(0, NAME_MAX);
   }
 
   async publish() {
@@ -405,10 +408,9 @@ export class CommunityFlow {
       this.verifyStep(u.email);
       return;
     }
-    const name = $("publish-name").value.trim();
+    const name = this.shownName();
     if (!name) {
-      this.status("publish-status", tr("Write the name to show beside your analyses."), "error");
-      $("publish-name").focus();
+      this.status("publish-status", tr("Write who transcribed it (Transcribed by) in Song first: the community shows it beside the analysis."), "error");
       return;
     }
     const entry = entryOf({ data: this.ctx.analysisData(), details: this.ctx.details(), kind: this.kind(), note: $("publish-note").value, name });
@@ -543,7 +545,7 @@ export class CommunityFlow {
   }
 
   async deleteAccount() {
-    const yes = await this.ctx.askYes({ title: tr("Delete your account?"), hint: tr("The analyses you published stay in the community, with your public name. It cannot be undone."), ok: tr("Delete") });
+    const yes = await this.ctx.askYes({ title: tr("Delete your account?"), hint: tr("The analyses you published stay in the community, with the name of who transcribed them. It cannot be undone."), ok: tr("Delete") });
     if (!yes) return;
     this.status("account-status", tr("Deleting…"));
     try {
