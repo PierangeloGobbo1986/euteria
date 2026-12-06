@@ -3106,7 +3106,7 @@ function shownCredit(k) {
 
 function setCredit(k, value, { pair = true } = {}) {
   if (!player.song) return;
-  let v = creditOf(value);
+  let v = creditOf(value, k);
   if (k === "title" && v === player.song.title) v = null; // the song's name: none of its own
   if ((app.credits[k] || null) !== v) {
     app.credits = pair ? paired({ ...app.credits, [k]: v }, k) : { ...app.credits, [k]: v };
@@ -3157,9 +3157,10 @@ async function exportChart() {
     // 3.5.0: who transcribed it, as the subtitle (else the subtitle of before).
     subtitle: c.transcriber ? tr("Transcribed by: {name}", { name: c.transcriber }) : c.subtitle || "",
     composer: c.composer || "",
-    arranger: c.arranger || "",
-    lyricist: c.lyricist || "",
-    copyright: c.copyright || "",
+    // 3.7.0: the instructions (a capo, a tuning) over the first line, at the
+    // left; the arranger, the lyricist and the copyright no longer shown nor
+    // written.
+    instructions: c.instructions || "",
     grid: app.grid,
     shift,
     barsPerLine: chartLines,

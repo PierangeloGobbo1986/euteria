@@ -221,30 +221,37 @@ notes, tempo, key, loop: before 3.2) comes into its project, as changes still to
 
 **The details of the song** (3.0.0) open the same tab, in the group *Song*, in rows of three
 (3.5.0): *Title* (the song's name until another is typed; emptied, the song's name again),
-*Album*, *Year*; *Composer* (*Autore* in Italian), *Performer*, *Transcribed by*; *Arranger*,
-*Lyricist*, *Copyright*. Title, Composer, Arranger, Lyricist and Copyright are the details of
-the chord chart (2.16, before 3.0 beside *Export for MuseScore*), *Transcribed by* its
-subtitle (*Transcribed by: name*, in the language of the app); Performer, Album and Year
-say which recording the song is. The *Subtitle* of before 3.5.0 is no longer shown: kept in
-the project, it is still the chart's subtitle when no one is named in *Transcribed by*.
-*Publish to the community* asks for the composer and for who transcribed the song (3.6.0;
-the performer before; a message, the cursor in the empty field) before its window opens, the
-title being always there (the song's name). The composer and the performer go together
-(3.6.0): one given (typed, read from the tags, brought by an analysis), the other still empty
-takes the same, as is most often so; either is changed after as one likes (a standard: its
-composer is not its performer). In a window too narrow
+*Album*, *Year*; *Composer* (*Autore* in Italian), *Performer*, *Transcribed by*; and
+(3.7.0) *Directions* (*Indicazioni*), one field over the third row (a line of its own on a
+phone): what whoever plays needs to know (a capo, a tuning), one line of 60 characters at
+most, written where MuseScore puts the lyricist, over the first line of the score at the
+left (longer, it would run into the composer on the right). Title and Composer are the
+details of the chord chart (2.16, before 3.0 beside *Export for MuseScore*), *Transcribed
+by* its subtitle (*Transcribed by: name*, in the language of the app); Performer, Album and
+Year say which recording the song is. *Arranger*, *Lyricist* and *Copyright* (2.16 to 3.6)
+are no longer shown: kept in the projects that have them, they are no longer written in the
+chart. The Directions go with the analysis to the community (the notes on the bars never
+do), and an analysis imported brings them to a song that has none. The *Subtitle* of before
+3.5.0 is no longer shown: kept in the project, it is still the chart's subtitle when no one
+is named in *Transcribed by*. *Publish to the community* asks for the composer and for who
+transcribed the song (3.6.0; the performer before; a message, the cursor in the empty field)
+before its window opens, the title being always there (the song's name). The composer and
+the performer go together (3.6.0): one given (typed, read from the tags, brought by an
+analysis), the other still empty takes the same, as is most often so; either is changed
+after as one likes (a standard: its composer is not its performer). In a window too narrow
 for the four groups of the tab in one row, the fields get narrower. On the phone the title
-has a line of its own, the others go two by two in that order, each named over it. As a song opens, what its audio file says of
-itself fills the fields still empty (`src/tags.js`): the artist (or the album's artist),
-the album, the year (four digits, from a date too), the composer (3.6.0: ID3 `TCOM`, MP4
-`©wrt`, Vorbis `COMPOSER`), and the title when it is not the song's name (a file named *01 Back to Black.mp3* tagged *Back to Black*). It reads the ID3
-tags of MP3 and AAC (2.2, 2.3 and 2.4; ID3v1 at the end of an MP3 when there is nothing
-else; in WAV and AIFF, their ID3 chunk), the iTunes atoms of MP4 and M4A (wherever the
-file has them, at its end too), the Vorbis comments of FLAC, Ogg Vorbis and Opus, the
-INFO list of WAV and the NAME and AUTH chunks of AIFF; only the tags are read, the audio
-between them skipped. A project reads the tags of its Original Track's file. What the
-tags give is the song's own, not a change to save; it goes into the project at the next
-*Save*.
+has a line of its own, the others go two by two in that order, each named over it (3.7.0:
+Transcribed by and Directions a line each). As a song opens, what its audio file says of
+itself fills the fields still empty (`src/tags.js`): the artist (or the album's artist), the
+album, the year (four digits, from a date too), the composer (3.6.0: ID3 `TCOM`, MP4 `©wrt`,
+Vorbis `COMPOSER`), and the title when it is not the song's name (a file named *01 Back to
+Black.mp3* tagged *Back to Black*). It reads the ID3 tags of MP3 and AAC (2.2, 2.3 and 2.4;
+ID3v1 at the end of an MP3 when there is nothing else; in WAV and AIFF, their ID3 chunk),
+the iTunes atoms of MP4 and M4A (wherever the file has them, at its end too), the Vorbis
+comments of FLAC, Ogg Vorbis and Opus, the INFO list of WAV and the NAME and AUTH chunks of
+AIFF; only the tags are read, the audio between them skipped. A project reads the tags of
+its Original Track's file. What the tags give is the song's own, not a change to save; it
+goes into the project at the next *Save*.
 
 **The analysis on its own** (3.1.0; imported onto the song's own bars since 3.2.0). From
 3.1 to 3.5, *Share analysis…*, in the group *Project* of the same tab, made a small file
@@ -305,19 +312,24 @@ spread evenly over lines of up to one more than *Bars per line* (with 4: 5 on on
 written as before (but trimmed, and the pickup). The slashes are Bs on the middle line,
 flat in a key with flats (3.6.0: no natural sign on them in F, B♭…). Checked by the tests
 against music21 (the repeats played out give the chart written in full) and MuseScore 3,
-which opens and prints them. A grid in parts (3.4.0) is written with its changes: the time signature where the
-meter changes, the tempo where a part starts at another tempo, a bar shorter than its
-meter with as many beats as it has (2/4 for two beats of a 4/4), a bar longer, a stop,
-in its meter with a fermata on its last beat. The chart takes the details of the chart where MuseScore reads them for
-the frame at the top of the score: the title (`work-title`), the subtitle (`work-number`,
-which MuseScore shows as the subtitle when no movement number is given), the composer, the
-arranger and the lyricist (`creator`), the copyright (`rights`, at the foot of the first
-page). MuseScore puts the title, the subtitle, the composer and the lyricist in that frame,
-and the arranger in the project's properties (*File › Project properties*), from where it
-can be added to the page. No layout or style is given, so MuseScore keeps its own; the
-details of the recording are not written in it. Each detail typed is a change to save and
-one step to undo, kept in the browser until it is saved in the project
-(`music.chart_credits`, `music.recording`).
+which opens and prints them. A grid in parts (3.4.0) is written with its changes: the time
+signature where the meter changes, the tempo where a part starts at another tempo (3.7.0:
+one 8% or more from the tempo written last, `TEMPO_STEP`, so that the small swings of a live
+recording, a few percent from part to part, leave the tempo of the start alone, and a real
+change is written; the drift is measured from the tempo written, so that a slow one is
+written once it has come to 8%; sections played at two tempos so told apart are never made
+one repeat, so that no real change is folded away), a bar shorter than its meter with as
+many beats as it has (2/4 for two beats of a 4/4), a bar longer, a stop, in its meter with a
+fermata on its last beat. The chart takes the details of the chart where MuseScore reads
+them for the frame at the top of the score: the title (`work-title`), the subtitle
+(`work-number`, which MuseScore shows as the subtitle when no movement number is given), the
+composer (`creator`), and (3.7.0) the Directions as the lyricist
+(`creator type="lyricist"`), which MuseScore puts at the left of that frame, over the first
+line, as a printed lead sheet has *Capo 6*. The arranger and the copyright (`rights`) of
+before 3.7 are written by chartXml() only when given, which the app no longer does. No
+layout or style is given, so MuseScore keeps its own; the details of the recording are not
+written in it. Each detail typed is a change to save and one step to undo, kept in the
+browser until it is saved in the project (`music.chart_credits`, `music.recording`).
 
 **The timeline** shows, from the top: the notes (2.21), the sections, the chords, the bar
 numbers under them (each number in line with its chord), the time scale, then the
@@ -1046,8 +1058,9 @@ travel as files (for example over WhatsApp).
   track not listed shows its own name.
 - **The details of the chord chart** (2.16): `music.chart_credits`, written by EUTERIA Web,
   holds those given of `title` (only when it is not the project's name), `subtitle` (no
-  longer shown since 3.5.0, kept), `composer`, `arranger`, `lyricist`, `copyright` and
-  (3.5.0) `transcriber` (one line each, up to 120 characters); without it the chart is
+  longer shown since 3.5.0, kept), `composer`, `arranger`, `lyricist`, `copyright` (no
+  longer shown since 3.7.0, kept), (3.5.0) `transcriber` (one line each, up to 120
+  characters) and (3.7.0) `instructions`, the Directions (up to 60); without it the chart is
   titled with the project's name.
 - **Bars fixed by hand** (3.5.0): `music.bar_fixes`, written only when there are some,
   lists the bar lines added (`bar_line: true`) or taken away (`false`) by hand at a

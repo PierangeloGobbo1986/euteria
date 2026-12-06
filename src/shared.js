@@ -63,7 +63,7 @@ export function analysisFrom(v) {
   if (+v.version > ANALYSIS_VERSION) throw new Error(tr("This analysis was made by a newer EUTERIA: update the app to read it."));
   const details = {};
   for (const k of DETAIL_FIELDS) {
-    const c = creditOf(v.details && v.details[k]);
+    const c = creditOf(v.details && v.details[k], k);
     if (c) details[k] = c;
   }
   return { details, duration: +v.duration > 0 ? +v.duration : null, music: v.music, app: String(v.app || "") };

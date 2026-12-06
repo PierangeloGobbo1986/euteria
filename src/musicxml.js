@@ -64,7 +64,11 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 // ----- the details of the chart ---------------------------------------------------------------
 
-export const CREDIT_FIELDS = ["title", "subtitle", "composer", "arranger", "lyricist", "copyright", "transcriber"];
+// 3.7.0: the instructions for whoever plays (a capo, a tuning), in place of
+// the arranger, the lyricist and the copyright, which Song no longer shows
+// (kept in the projects that have them, no longer written in the chart).
+export const CREDIT_FIELDS = ["title", "subtitle", "composer", "arranger", "lyricist", "copyright", "transcriber", "instructions"];
+export const INSTRUCTIONS_MAX = 60; // characters: one line at the left of the header
 // Which recording the song is (3.0: saved as music.recording, read from the
 // tags of its audio file, src/tags.js).
 export const RECORDING_FIELDS = ["performer", "album", "year"];
@@ -73,8 +77,10 @@ export const DETAIL_FIELDS = [...CREDIT_FIELDS, ...RECORDING_FIELDS];
 export const CREDIT_MAX = 120; // characters of each
 
 // One detail as it may be: one line, at most CREDIT_MAX characters; null if none.
-export function creditOf(value) {
-  const text = typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, CREDIT_MAX).trim() : "";
+// `k`: which detail (the instructions: INSTRUCTIONS_MAX characters).
+export function creditOf(value, k = "") {
+  const max = k === "instructions" ? INSTRUCTIONS_MAX : CREDIT_MAX;
+  const text = typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, max).trim() : "";
   return text || null;
 }
 
@@ -82,7 +88,7 @@ export function creditOf(value) {
 // (the title: the song's name).
 export function readCredits(value) {
   const v = value && typeof value === "object" ? value : {};
-  return Object.fromEntries(DETAIL_FIELDS.map((k) => [k, creditOf(v[k])]));
+  return Object.fromEntries(DETAIL_FIELDS.map((k) => [k, creditOf(v[k], k)]));
 }
 
 // Whether two sets of details say the same.
@@ -291,6 +297,19 @@ function barWriting(grid, i) {
 const words = (text, offset = 0) =>
   `<direction placement="above"><direction-type><words>${esc(text)}</words></direction-type>${offset ? `<offset>${offset}</offset>` : ""}</direction>`;
 
+// A part of a grid starting at another tempo (3.4.0) has its tempo written
+// where it starts only when that tempo is 8% or more from the one written
+// last (3.7.0): the small swings of a live recording are not written, a real
+// change is (with 120 written: under 111 or over 129).
+export const TEMPO_STEP = 0.08;
+
+// Whether bar writing `w` (barWriting) writes the tempo of its part: the first
+// bar of a part after one of `part`, `tempo` the tempo written last (rounded).
+// parts: allParts(grid).
+function tempoChange(parts, w, part, tempo) {
+  return w.part !== part && !!parts[w.part] && Math.abs(Math.round(parts[w.part].bpm) - tempo) >= TEMPO_STEP * tempo;
+}
+
 // The tempo mark: the beat (a dotted quarter in 6/8, where the grid counts
 // eighths) and how many a minute.
 function tempoMark(bpm, meter) {
@@ -430,9 +449,29 @@ export function chartPlan(grid, { compact = false, repeats = false } = {}) {
     blocks.push({ lo: i, hi, title: s ? s.title : null, name: s ? s.name : "" });
     i = hi + 1;
   }
+  // The tempo each bar is played at as the chart says it (3.7.0: changes of
+  // TEMPO_STEP or more, as chartXml() writes them): sections at two tempos are
+  // never one repeat, so that no real change of tempo is folded away.
+  const eras = new Map();
+  {
+    const parts = allParts(grid);
+    let era = 0;
+    let tempo = null;
+    let part = -1;
+    for (let i = pickup ? pickup.i : first; i <= last; i++) {
+      const w = barWriting(grid, i);
+      if (tempo === null) tempo = Math.round(w.part ? w.bpm : grid.bpm);
+      else if (tempoChange(parts, w, part, tempo)) {
+        era++;
+        tempo = Math.round(parts[w.part].bpm);
+      }
+      part = w.part;
+      eras.set(i, era);
+    }
+  }
   const sig = (i) => {
     const w = barWriting(grid, i);
-    return JSON.stringify([w.beats, w.beatType, w.fermata, (chords[i] || []).map((t) => (t || "").trim())]);
+    return JSON.stringify([w.beats, w.beatType, w.fermata, eras.get(i), (chords[i] || []).map((t) => (t || "").trim())]);
   };
   const sigs = blocks.map((b) => span(b.lo, b.hi).map(sig));
   const sameBlock = (a, b) => blocks[a].name === blocks[b].name && same(sigs[a], sigs[b]);
@@ -567,8 +606,10 @@ function lineBreaks(plan, perLine, optimize) {
 // The chart of a song: {title, grid (src/grid.js), shift (semitones: the key
 // of now), barsPerLine, software (who wrote it), and the details: subtitle,
 // composer, arranger, lyricist, copyright; 3.6.0: compact (trim and the
-// pickup), repeats, optimize (the lines)} -> the text of a .musicxml file.
-export function chartXml({ title = "", subtitle = "", composer = "", arranger = "", lyricist = "", copyright = "", grid, shift = 0, barsPerLine = 4, compact = false, repeats = false, optimize = false, software = "EUTERIA Web", date = new Date() }) {
+// pickup), repeats, optimize (the lines); 3.7.0: instructions, written where
+// MuseScore puts the lyricist (over the first line, at the left: "Capo 6"),
+// in its place} -> the text of a .musicxml file.
+export function chartXml({ title = "", subtitle = "", composer = "", arranger = "", lyricist = "", copyright = "", instructions = "", grid, shift = 0, barsPerLine = 4, compact = false, repeats = false, optimize = false, software = "EUTERIA Web", date = new Date() }) {
   const parts = allParts(grid);
   const texts = [];
   for (const slots of grid.chords.values()) for (const t of slots) if (t) texts.push(t);
@@ -612,8 +653,9 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     if (k === 0) {
       x += tempoMark(w.part ? w.bpm : grid.bpm, w.meter);
       tempo = Math.round(w.part ? w.bpm : grid.bpm);
-    } else if (w.part !== part && parts[w.part] && Math.round(parts[w.part].bpm) !== tempo) {
-      // A part of the grid with another tempo (3.4.0): its tempo where it starts.
+    } else if (tempoChange(parts, w, part, tempo)) {
+      // A part of the grid with another tempo (3.4.0): its tempo where it
+      // starts, when it is far enough from the one written last (3.7.0).
       x += tempoMark(parts[w.part].bpm, w.meter);
       tempo = Math.round(parts[w.part].bpm);
     }
@@ -652,7 +694,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   const creators = [
     ["composer", composer],
     ["arranger", arranger],
-    ["lyricist", lyricist],
+    ["lyricist", instructions || lyricist],
   ]
     .filter(([, name]) => name)
     .map(([type, name]) => `<creator type="${type}">${esc(name)}</creator>`)
