@@ -18,7 +18,8 @@ version; the 0.x numbers below are those of its development releases. **3.0** (N
 2026) opens the way to a repository shared by the community: the details of the song and of
 its recording first (3.0), then the analysis of a song (its bars, sections and chords)
 exported and imported on its own, lined up with the listener's own copy, then the
-community itself. Version 2 stays in the branch `v2` (2.23.0), to go back to if need be.
+community itself. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is
+no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
 - Phase 0 test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
