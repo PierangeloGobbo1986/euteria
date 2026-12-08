@@ -1,3 +1,4 @@
+/* EUTERIA lab: the test page of the lyrics (the look of the lab of Phase 0). */
 :root {
   --bg: #0e1214;
   --panel: #151a1d;
@@ -27,12 +28,13 @@ html, body {
   -webkit-text-size-adjust: 100%;
 }
 
-.top, main, footer {
-  max-width: 760px;
+.top, main {
+  max-width: 980px;
   margin: 0 auto;
   padding-left: max(16px, env(safe-area-inset-left));
   padding-right: max(16px, env(safe-area-inset-right));
 }
+main { padding-bottom: 40px; }
 
 .top { padding-top: 24px; padding-bottom: 6px; }
 .brand { font-size: 28px; font-weight: 800; letter-spacing: .04em; }
@@ -54,11 +56,12 @@ html, body {
   margin: 0 0 12px;
 }
 
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 8px 0; }
+.row label { color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
+.row label.check { color: var(--text); }
 .hint { color: var(--dim); font-size: 13px; margin: 8px 0 0; }
 .status { color: var(--muted); font-size: 14px; margin: 10px 0 0; white-space: pre-line; }
-.status.error, .warn { color: var(--danger); }
-.status.ok { color: var(--ok); }
+.status.error { color: var(--danger); }
 
 button, .button, select {
   appearance: none;
@@ -81,50 +84,10 @@ button, .button, select {
 button:hover:not(:disabled), .button:hover { border-color: #59645f; }
 button:disabled { color: var(--dim); cursor: default; opacity: .6; }
 button.primary, .button.primary { background: var(--gold); color: #17140e; border-color: var(--gold); font-weight: 700; }
-button.on { background: #27332f; border-color: var(--accent); color: #d8ffd3; }
+button.round { min-width: 52px; font-size: 18px; }
 select { padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
-
-.mode { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
-.mode.full { color: var(--accent); }
-.mode.listening { color: var(--gold); }
-
-.facts { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 4px 14px; margin: 0; font-size: 14px; }
-.facts dt { color: var(--dim); }
-.facts dd { margin: 0; overflow-wrap: anywhere; }
-
-.tracks { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.track {
-  display: grid;
-  grid-template-columns: 74px 1fr 52px;
-  grid-template-areas: "toggle name level" "toggle slider level" "info info info";
-  gap: 2px 10px;
-  align-items: center;
-  background: var(--panel-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px 10px;
-}
-.track .toggle { grid-area: toggle; min-width: 64px; }
-.track .name { grid-area: name; font-weight: 600; }
-.track input[type=range] { grid-area: slider; }
-.track .level { grid-area: level; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
-.track .info { grid-area: info; color: var(--dim); font-size: 12px; }
-.track .info .bad { color: var(--danger); }
-.track .info .good { color: var(--ok); }
-
-.transport { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.transport .big { min-width: 64px; font-size: 20px; }
-.time { font-variant-numeric: tabular-nums; color: var(--muted); margin-left: auto; font-size: 15px; }
-
-.control { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 10px; margin-top: 14px; }
-.control > label { color: var(--muted); font-size: 14px; }
-.control output { color: var(--text); margin-left: 4px; font-variant-numeric: tabular-nums; }
-.control .hint { grid-column: 2; margin: 0; }
-.stepper { display: flex; align-items: center; gap: 8px; }
-.stepper output { min-width: 52px; text-align: center; }
-
-input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
 
 textarea {
   width: 100%;
@@ -132,31 +95,53 @@ textarea {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 10px;
-  font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  padding: 10px 12px;
+  font: 15px/1.5 inherit;
+  font-family: inherit;
   resize: vertical;
 }
-.note { display: block; color: var(--muted); font-size: 13px; margin-top: 12px; }
-.note textarea { margin-top: 6px; font-family: inherit; font-size: 14px; }
-#report { margin-bottom: 10px; }
 
-footer { color: var(--dim); font-size: 12px; padding-top: 4px; padding-bottom: 32px; }
+.clock { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 44px; }
 
-.exports { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
-.export-item {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  gap: 2px 8px;
-  align-items: center;
-  background: var(--panel-alt);
+/* The lyrics as they will be in the Lyrics tab: the box as wide as the page,
+   the line sung lit, kept in the middle. */
+.lyrics-view {
+  position: relative;
+  height: min(60vh, 520px);
+  overflow-y: auto;
+  background: var(--field);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 8px 10px;
-  cursor: pointer;
+  padding: 10px 0;
+  margin-top: 8px;
+  scroll-behavior: smooth;
 }
-.export-item input { grid-row: span 2; width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
-.export-item .name { font-weight: 600; overflow-wrap: anywhere; }
-.export-item .meta { color: var(--dim); font-size: 12px; }
-#export-actions { margin-top: 10px; }
-.button.disabled { opacity: .6; pointer-events: none; color: var(--dim); }
-.control select { width: 100%; justify-content: flex-start; }
+.line {
+  display: grid;
+  grid-template-columns: 120px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 12px;
+  font-size: 19px;
+  line-height: 1.35;
+  color: var(--muted);
+  cursor: pointer;
+  border-left: 3px solid transparent;
+}
+.line.stanza { margin-top: 18px; }
+.line:hover { background: #20282c; }
+.line.now { color: var(--text); background: #222c2a; border-left-color: var(--gold); }
+.line .when { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.line .text .w { border-bottom: 2px solid transparent; }
+.line .text .w.heard { color: inherit; }
+.line .text .w:not(.heard) { opacity: .78; }
+.line.now .text .w.now { border-bottom-color: var(--gold); }
+.line .judge { display: inline-flex; gap: 6px; }
+.line .judge button { min-height: 32px; min-width: 36px; padding: 2px 8px; font-size: 15px; }
+.line .judge button.ok.on { background: #24392b; border-color: var(--ok); color: var(--ok); }
+.line .judge button.bad.on { background: #3a2424; border-color: var(--danger); color: var(--danger); }
+
+@media (max-width: 620px) {
+  .line { grid-template-columns: 1fr auto; font-size: 17px; }
+  .line .when { grid-column: 1 / -1; }
+}

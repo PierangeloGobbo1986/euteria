@@ -28,8 +28,8 @@ unchanged.
 
 ## Loaded at run time, not included
 
-These are fetched by the browser when the separation test of the Lab runs; they
-are not part of this repository.
+These are fetched by the browser when the app (or the lyrics test page, `lab/`) needs
+them; they are not part of this repository.
 
 ### ONNX Runtime Web 1.24.0-dev.20251116 and 1.31.1
 
@@ -95,3 +95,16 @@ the community window opens; not part of this repository.
 
 - Copyright Google LLC. Apache License 2.0.
 - https://github.com/firebase/firebase-js-sdk
+
+### Transformers.js 3.8.1 and Whisper
+
+The lyrics test page (`lab/`, December 2026): Transformers.js (with the ONNX Runtime Web
+it bundles), loaded from the jsDelivr CDN (npm package `@huggingface/transformers`), runs
+Whisper, downloaded from Hugging Face (`onnx-community/whisper-small_timestamped` or
+`onnx-community/whisper-large-v3-turbo_timestamped`) the first time and kept in the
+browser.
+
+- Transformers.js: Copyright Hugging Face. Apache License 2.0,
+  https://github.com/huggingface/transformers.js
+- Whisper (small, large-v3 turbo): Copyright (c) 2022 OpenAI. MIT License,
+  https://github.com/openai/whisper; ONNX exports by the ONNX Community on Hugging Face.

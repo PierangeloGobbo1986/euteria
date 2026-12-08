@@ -22,7 +22,7 @@ community itself. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; 
 no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
-- Phase 0 test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
+- Lyrics test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
 
 ## Using the app
 
@@ -1135,47 +1135,51 @@ the app.
   song is moved by some cents (−50 to 50, on top of the key of `transpose_semitones`);
   without it, none. The song's own tuning, measured, is not saved: it is measured again.
 
-## Phase 0 test page (`lab/`)
+## Lyrics test page (`lab/`)
 
-The app no longer links to it; it stays at its address for checks on a new device or
-browser.
+The app does not link to it. It tries on real songs, before the lyrics come into the app
+(3.8), how well the lyrics pasted can be placed on the recording. On a computer, in Chrome
+or Edge.
 
-Open it on each device (phone, tablet, computer) and go through the cards in order:
+1. **Song**: an EUTERIA project, its Vocals track by default (any other track, or an audio
+   file, without bars).
+2. **Lyrics**: pasted, a line per line sung, a blank line between stanzas.
+3. **Alignment**: Whisper (OpenAI, MIT licence) in the browser, with Transformers.js 3.8.1
+   (from jsDelivr): small (`onnx-community/whisper-small_timestamped`, about 590 MB with
+   WebGPU, 250 MB on the processor) or large-v3 turbo
+   (`onnx-community/whisper-large-v3-turbo_timestamped`, about 1.5 GB with 16-bit floats,
+   760 MB without; WebGPU only), downloaded from Hugging Face the first time and kept by the
+   browser. The language from the lyrics (Italian or English, by their short words), or
+   chosen.
+   - Pass 1: the voice at 16 kHz in windows of 30 s at most, cut where it is quietest, those
+     without singing left out (its level in frames of 50 ms, against its own quiet and
+     loud). Whisper says the words it hears and where each starts (the cross-attention of
+     its decoder's alignment heads and dynamic time warping, as Transformers.js gives word
+     times, the attention cut at the window's real length). The words pasted are lined up
+     with the words heard (Needleman-Wunsch, the ends free; words compared without case,
+     accents or punctuation, by edit distance): a word matched and trusted (alike, and of
+     three letters or more or next to another match) takes the time it was heard, the others
+     are spread over the singing between, by their letters; a word heard where the voice is
+     silent is left out.
+   - Pass 2: Whisper reads the lyrics themselves over the voice (the words given to its
+     decoder, a window at a time, from the times of pass 1) and says where each starts.
+4. **Listen and judge**: the lyrics in a box as wide as the page, the line sung lit and kept
+   in the middle as the song plays (the Vocals or any other track), its word underlined; a
+   click on a line plays from just before it; each line marked right or wrong; pass 1 or
+   pass 2 shown. **Download the report**: a JSON file with the times of both passes, the bar
+   and beat of every word, the windows, the marks and the counts (no audio). **Download the
+   chart with the lyrics**: the project's chord chart (as Export for MuseScore without its
+   options) with each word under the beat it starts on, a line of the chart for each line of
+   the lyrics (4 bars at most).
 
-1. **This device**: browser, memory, audio support, WebGPU, and the mode the device
-   would get (full or listening).
-2. **Open a song**: a `.euteria` file (or a `.musicproj`). Every track is decoded, its
-   length checked against the manifest, and the Original Track compared with the stems
-   and lined up with them if a decoder shifted it. **Sync test** opens a small built-in
-   project in the EUTERIA 4.3 format whose tracks all have a click at exactly 1.000 s,
-   and reports how far each track lands from it, in samples; **Sync test, old format**
-   does the same with the EUTERIA 4.2 format (Original Track at 44.1 kHz).
-3. **Play**: switch tracks on and off, volumes up to 200% (+20 dB), tempo 50-200%,
-   key ±12 semitones (drums excluded), loop.
-4. **Export MP3**: the stems that are on, as they sound, named `Song_BassDrumsVocals.mp3`.
-   Every export joins a list: tick the files you want, then **Download selected** saves
-   them as separate files (the browser may ask once to allow several downloads); on
-   phones and tablets **Share selected…** opens the share sheet (WhatsApp, Save to Files).
-5. **Stress test**: loads a synthetic seven-track song of 1, 3, 5 or 8 minutes to find
-   how much audio the device can hold. If the page reloads by itself, the next visit
-   reports which step was interrupted.
-6. **Engine speed**: how many times faster than real time the engine runs on this
-   device with all tracks on, and its slowest moments (a single audio block, and a
-   stretch of about 23 ms) against the time playback gives them.
-7. **Separation (computer)**: separates the Original Track of the open song, or an
-   audio file, into the six stems in the browser (Chrome or Edge with WebGPU), and
-   reports the speed. With a project that already has stems from EUTERIA (Python),
-   the new stems join the track list next to them ("Vocals · web" and so on) and the
-   report gives, for each pair, how close they are (SI-SDR in dB, correlation, level).
-   Options: the model at half or full precision, the rate it runs at (44.1 kHz, the
-   rate it was trained at, or 48 kHz, as EUTERIA (Python) runs it), the ONNX Runtime
-   build (1.24, 1.31, or 1.31 with the graph optimiser), and the overlap between
-   blocks (50% as EUTERIA (Python), or 25%, a third less time). **Compare runtimes**
-   times the first blocks of the open song with each runtime, estimates the time for
-   the whole song, profiles the graphics card with ONNX Runtime 1.24 (time per kind
-   of operation), and selects the fastest runtime.
+Code: `lab/lyrics-align.js` (pure functions: the lyrics, the lining up, the singing, the
+windows), `lab/whisper-engine.js` (Transformers.js), `lab/lyrics-lab.js` (the page). Checked
+with a stand-in for Whisper (a project of tone bursts where invented words are sung): the
+real model runs only in the browser.
 
-**Copy report** puts every result in the clipboard, ready to paste back.
+The Phase 0 test page that was at this address (the checks of a device, the sync tests, the
+speed of the separation) was removed in December 2026; it stays in the history of the
+repository.
 
 ## How the audio engine works
 
@@ -1326,8 +1330,8 @@ architecture and random weights, exported the same way: on the CPU the stems agr
 to within rounding, on WebGPU to within the graphics card's arithmetic.
 
 Graphics cards whose WebGPU lacks 16-bit floats cannot run the half-precision model
-(it would return silence instead of failing): there the Lab offers full precision
-only, and the worker refuses the half-precision model. Any chunk that comes back
+(it would return silence instead of failing): there the Phase 0 test page offered full
+precision only, and the worker refuses the half-precision model. Any chunk that comes back
 silent or not finite stops the separation with an error.
 
 **In the app** (`app/separate.js`) the separation uses the choices measured on the test
@@ -1631,8 +1635,7 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
   visit counter in `counter.js`, the app's icons); `version.js`, the version of the app;
   `manifest.webmanifest` and `sw.js` (service worker) make it installable and usable
   offline.
-- `lab/`: the Phase 0 test page, and the sync test projects `sync-test.euteria`
-  (EUTERIA 4.3 format) and `sync-test-old.euteria` (4.2 format).
+- `lab/`: the lyrics test page (`lyrics-lab.js`, `lyrics-align.js`, `whisper-engine.js`).
 - `src/`: shared code: project files (`zip.js`, `project.js`; written by `zipwrite.js`
   and `manifest.js`), the alignment of the Original Track (`align.js`), the audio engine
   (`engine*.js`), the player (`player.js`), the export worker (`render-worker.js`), the
