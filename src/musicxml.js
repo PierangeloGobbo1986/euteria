@@ -37,30 +37,32 @@
 //   section starting right after it, is written from its first chord on, a
 //   measure outside the count of the bars (implicit), as a band starting on
 //   the 2nd or the 4th beat has it;
-// - repeats: a section, or a run of sections, played again the same one after
-//   the other (the same name, the same chords on the same beats, the same
-//   bars) is written once between repeat signs, "x3" over its end when played
-//   more than twice; two the same but for their last bar or two, with first
-//   and second endings; a section made of one stretch played again (4 + 4 the
-//   same, a vamp of two bars four times), that stretch between repeat signs,
-//   or with first and second endings when only its end differs. Repeats are
-//   never nested; their sections' names are joined (Verse 1-2);
-// - lines optimised: each section on a line of its own, its bars spread
-//   evenly over lines of up to one more than the bars per line asked (with 4:
-//   5 bars on one line, 6 as 3 + 3, 10 as 5 + 5, 12 as 4 + 4 + 4).
+// - repeats (3.8.0, foldOptions(): only inside a section, so that the chart
+//   reads straight through, and only where that saves a line): a block of 4
+//   bars or more played 2 to 4 times from the start of a section, the same
+//   chords each time, written once between repeat signs ("x3", "x4" over its
+//   end), with first and second endings when only the end of the second time
+//   differs, the rest of the section (half a block at most) after it; the
+//   end of a section of 4 bars or more alike (a chord held), half of them
+//   played twice. Each section is written in the way that takes the fewest
+//   lines, as it is when that takes as many (chartXml());
+// - the lines (3.8.0, src/chartfit.js): each section starts a line, and no
+//   line is wider than MuseScore 4 makes its own (else MuseScore moves the
+//   last measure to a line of its own, stretched across the page); spread
+//   (Optimize): each section over the fewest lines of up to one more than the
+//   bars per line asked, 4 bars at least where they fit, as even as can be, a
+//   section shorter than 4 bars on the line before it; else the bars per line
+//   asked on each line.
 // The measures are then numbered from 1 (the pickup 0).
 //
-// The words of the song (the lyrics, 3.8; the test page of lab/ before it),
+// The words of the song (the lyrics, 3.8.0; the test page of lab/ before it),
 // when given: each word under the slash of the beat it starts on (the words of
-// one beat together), the structure of the chart as without them. A repeat
-// has the words of each time one line under the other (1. and 2., as a
-// songbook has the verses), or one line when they are the same (a chorus);
-// a run played more than MAX_LINES times with other words each time (a vamp
-// sung over) is folded only where its words are the same too, so that no more
-// lines than that stand under it. The lines of the chart are those it has
-// without words (MuseScore makes room for the words, and breaks a line of its
-// own only where they do not fit).
+// one beat together). A repeat has the words of each time one line under the
+// other (1. and 2., as a songbook has the verses), or one line when they are
+// the same (a chorus). MuseScore spaces the notes for the words: the lines are
+// cut with their width (src/chartfit.js).
 
+import { fitLines, runLines, lineSpaces, headerSpaces } from "./chartfit.js";
 import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
 import { sectionTitles } from "./sections.js";
@@ -274,6 +276,19 @@ function chartWord(word) {
   return { harmony: `${x}</harmony>` };
 }
 
+// A chord as MuseScore shows it over the chart (its root, flat or sharp, the
+// text of its kind, its bass): to know its width (src/chartfit.js).
+function chordShown(word) {
+  const chord = parseChord(word);
+  if (!chord) return null;
+  const name = (n) => {
+    const { step: letter, alter } = step(n);
+    return letter + (alter < 0 ? "\u266d".repeat(-alter) : "\u266f".repeat(Math.max(0, alter)));
+  };
+  const k = chordKind(chord.suffix);
+  return name(chord.root) + (k ? k.text : chord.suffix) + (chord.bass ? `/${name(chord.bass)}` : "");
+}
+
 // ----- the chart ----------------------------------------------------------------------------
 
 // A slash of `dur` divisions: its type and dot. On the middle line, a B as
@@ -369,68 +384,67 @@ function barSlots(grid, i, before) {
 // ----- the plan of the chart (3.6.0) --------------------------------------------------------
 
 const hasChord = (slots) => !!slots && slots.some((t) => t && t.trim());
-const same = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
 const span = (lo, hi) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, k) => lo + k);
 
-// The names of sections repeated, as one: Verse 1 and Verse 2 as Verse 1-2,
-// A1 and A2 as A1-2; others joined with a slash.
-function joinTitles(titles) {
-  const list = titles.filter(Boolean);
-  if (!list.length) return null;
-  if (list.every((t) => t === list[0])) return list[0];
-  const parts = list.map((t) => /^(.*?)(\d+)$/.exec(t));
-  if (parts.every((m) => m && m[1] === parts[0][1])) return `${parts[0][1]}${parts[0][2]}-${parts[parts.length - 1][2]}`;
-  return list.join(" / ");
-}
-
-// The shortest stretch a run of bars (their signatures) is made of, played
-// again and again: {period, times}, or null.
-function periodOf(sigs) {
-  const n = sigs.length;
-  for (let p = 1; p <= n / 2; p++) {
-    if (n % p) continue;
-    if (sigs.every((x, k) => x === sigs[k % p])) return { period: p, times: n / p };
-  }
-  return null;
-}
-
-// Two halves of a run of bars the same but for their last bar or two: how
-// many (1 or 2), or 0.
-function endingsOf(a, b) {
-  if (a.length !== b.length || same(a, b)) return 0;
-  for (const t of [1, 2]) if (a.length - t >= 1 && same(a.slice(0, a.length - t), b.slice(0, b.length - t))) return t;
-  return 0;
-}
-
-// The bars of a section (or of a stretch without one) folded where a run of
-// them is played again, from left to right (the run saving most bars first;
-// never nested): [{at (the first bar, from 0), p (its bars), k (times; 1:
-// written as it is), t (the bars of its endings, 0 none)}]. A run is folded
-// when it saves 2 bars at least, a single bar when played 3 times at least,
-// and never one without chords (`chorded`: which bars have some).
-function foldRun(sigs, chorded) {
-  const n = sigs.length;
-  const out = [];
-  for (let q = 0; q < n; ) {
-    let best = null;
-    for (let p = 1; q + 2 * p <= n; p++) {
-      if (sigs[q] !== sigs[q + p]) continue; // a run played again starts the same
-      if (!chorded.slice(q, q + p).some(Boolean)) continue;
-      let k = 1;
-      while (q + (k + 1) * p <= n && same(sigs.slice(q, q + p), sigs.slice(q + k * p, q + (k + 1) * p))) k++;
-      if (k >= 2) {
-        const saving = p * (k - 1);
-        if (saving >= 2 && (p >= 2 || k >= 3) && (!best || saving > best.saving)) best = { p, k, t: 0, saving };
-        continue;
+// The ways a section can be written (3.8.0): [as it is, ...], each a list of
+// runs {at (the first bar, from 0), p (its bars), k (times played; 1: written
+// as it is), t (the bars of its endings, 0 none)}. Repeats only inside the
+// section, so that the chart reads straight through:
+// - a block of FOLD_LEAST bars or more played 2 to MAX_LINES times from the
+//   start of the section, the same chords each time (played twice, the end of
+//   the second time may differ, its last bar or two: first and second
+//   endings), the rest of the section after it, half a block at most (the
+//   smallest block that does);
+// - the end of the section, CLOSING_LEAST bars or more alike (a chord held):
+//   half of them written, played twice; after a block too.
+// Never in a section without chords. chartXml() keeps a way only where it
+// saves a line.
+export const FOLD_LEAST = 4;
+export const CLOSING_LEAST = 4;
+function foldOptions(sigs, chorded) {
+  const L = sigs.length;
+  const ways = [[{ at: 0, p: L, k: 1, t: 0 }]];
+  if (!chorded.some(Boolean)) return ways;
+  // The bars alike at the end of the section, from bar `from` on.
+  const closing = (from) => {
+    let r = 1;
+    while (L - 1 - r >= from && sigs[L - 1 - r] === sigs[L - 1]) r++;
+    if (r < CLOSING_LEAST || !chorded.slice(L - r).some(Boolean)) return null;
+    const half = Math.floor(r / 2);
+    const start = L - 2 * half;
+    const before = start > from ? [{ at: from, p: start - from, k: 1, t: 0 }] : [];
+    return [...before, { at: start, p: half, k: 2, t: 0 }];
+  };
+  let block = null;
+  for (let p = FOLD_LEAST; 2 * p <= L && !block; p++) {
+    for (let k = Math.min(MAX_LINES, Math.floor(L / p)); k >= 2 && !block; k--) {
+      const rest = L - k * p;
+      if (rest > p / 2) continue;
+      const alike = (q) => span(0, p - 1).every((d) => sigs[q * p + d] === sigs[d]);
+      if (span(1, k - 1).every(alike)) block = { p, k, t: 0, rest };
+      else if (k === 2) {
+        for (const t of [1, 2]) {
+          if (p - t >= FOLD_LEAST - 1 && span(0, p - t - 1).every((d) => sigs[p + d] === sigs[d])) {
+            block = { p, k: 2, t, rest };
+            break;
+          }
+        }
       }
-      if (p < 2) continue;
-      const t = endingsOf(sigs.slice(q, q + p), sigs.slice(q + p, q + 2 * p));
-      if (t && t < p && p - t >= 2 && (!best || p - t > best.saving)) best = { p, k: 2, t, saving: p - t };
     }
-    out.push(best ? { at: q, p: best.p, k: best.k, t: best.t } : { at: q, p: 1, k: 1, t: 0 });
-    q += best ? best.p * best.k : 1;
   }
-  return out;
+  if (block) {
+    const run = { at: 0, p: block.p, k: block.k, t: block.t };
+    const after = block.k * block.p;
+    if (!block.rest) ways.push([run]);
+    else {
+      ways.push([run, { at: after, p: block.rest, k: 1, t: 0 }]);
+      const end = closing(after);
+      if (end) ways.push([run, ...end]);
+    }
+  }
+  const end = closing(0);
+  if (end) ways.push(end);
+  return ways;
 }
 
 // The measures of the chart, in order: [{i (the bar), from (the slot it
@@ -440,12 +454,12 @@ function foldRun(sigs, chorded) {
 // start, stop: "stop" or "discontinue"}), sectionStart (a section starts at
 // it), passes (the bars it stands for, one a time it is played: [i] when
 // played once; a second ending [null, i]), fold (the repeat it belongs to,
-// the same for all its measures; null none)}]. Options: compact (trim and
-// the pickup), repeats, lyrics (Map bar -> Map slot -> text: a run played
-// more than MAX_LINES times, sung with other words each time, folded only
-// where sung the same).
-export const MAX_LINES = 4; // the lines of words under a repeat, at most (but for a run of sections played again)
-export function chartPlan(grid, { compact = false, repeats = false, lyrics = null } = {}) {
+// the same for all its measures; null none)}]; plan.ways: for each section
+// (group), how many repeats each way of writing it has (foldOptions()).
+// Options: compact (trim and the pickup), repeats, ways (Map section -> the
+// way chosen; by default each section as it is).
+export const MAX_LINES = 4; // the times a block is played in a repeat, at most: the lines of words under it
+export function chartPlan(grid, { compact = false, repeats = false, ways: chosen = null } = {}) {
   const n = grid.bars.length;
   const chords = [];
   let before = null;
@@ -508,57 +522,8 @@ export function chartPlan(grid, { compact = false, repeats = false, lyrics = nul
     return JSON.stringify([w.beats, w.beatType, w.fermata, eras.get(i), (chords[i] || []).map((t) => (t || "").trim())]);
   };
   const sigs = blocks.map((b) => span(b.lo, b.hi).map(sig));
-  // With the words: the bars compared with their words too, for a run played
-  // more than MAX_LINES times; whether bars are sung the same.
-  const runSigs = lyrics ? blocks.map((b) => span(b.lo, b.hi).map((i) => `${sig(i)}|${sungKey(lyrics, i)}`)) : sigs;
-  const sungAlike = (bars) => !lyrics || bars.every((b) => sungKey(lyrics, b) === sungKey(lyrics, bars[0]));
-  const sameBlock = (a, b) => blocks[a].name === blocks[b].name && same(sigs[a], sigs[b]);
-  const size = (p, L) => span(p, p + L - 1).reduce((t, q) => t + sigs[q].length, 0);
   const chorded = blocks.map((b) => span(b.lo, b.hi).map((i) => hasChord(chords[i])));
-
-  // Runs of sections played again: [{from, L, k, t}] (t: the bars of the
-  // endings, 0 none).
-  const units = [];
-  for (let p = 0; p < blocks.length; ) {
-    let best = null;
-    for (let L = 1; repeats && p + 2 * L <= blocks.length; L++) {
-      if (!span(p, p + L - 1).some((q) => chorded[q].some(Boolean))) continue; // sections without chords stay as they are
-      let k = 1;
-      while (p + (k + 1) * L <= blocks.length && span(0, L - 1).every((j) => sameBlock(p + j, p + k * L + j))) k++;
-      if (k >= 2) {
-        const saving = size(p, L) * (k - 1);
-        if (!best || saving > best.saving) best = { L, k, t: 0, saving };
-        continue;
-      }
-      const a = p + L - 1;
-      const b = p + 2 * L - 1;
-      if (!span(0, L - 2).every((j) => sameBlock(p + j, p + L + j)) || blocks[a].name !== blocks[b].name) continue;
-      const t = endingsOf(sigs[a], sigs[b]);
-      const saving = size(p, L) - t;
-      if (t && saving > 0 && (!best || saving > best.saving)) best = { L, k: 2, t, saving };
-    }
-    units.push(best ? { from: p, L: best.L, k: best.k, t: best.t } : { from: p, L: 1, k: 1, t: 0 });
-    p += best ? best.L * best.k : 1;
-  }
-
-  // The runs of bars played again inside a section (foldRun); with the words,
-  // one played more than MAX_LINES times with other words each time folded
-  // again with its words.
-  const runsOf = (q) => {
-    const runs = foldRun(sigs[q], chorded[q]);
-    if (!lyrics) return runs;
-    const out = [];
-    for (const r of runs) {
-      const lo = blocks[q].lo + r.at;
-      if (r.k <= MAX_LINES || span(0, r.p - 1).every((d) => sungAlike(span(0, r.k - 1).map((x) => lo + x * r.p + d)))) {
-        out.push(r);
-        continue;
-      }
-      const n = r.p * r.k;
-      for (const x of foldRun(runSigs[q].slice(r.at, r.at + n), chorded[q].slice(r.at, r.at + n))) out.push({ ...x, at: x.at + r.at });
-    }
-    return out;
-  };
+  const ways = blocks.map((b, q) => (repeats ? foldOptions(sigs[q], chorded[q]) : [[{ at: 0, p: b.hi - b.lo + 1, k: 1, t: 0 }]]));
 
   const plan = [];
   if (pickup) plan.push({ i: pickup.i, from: pickup.from, pickup: true, group: -1, passes: [pickup.i], fold: null });
@@ -567,61 +532,10 @@ export function chartPlan(grid, { compact = false, repeats = false, lyrics = nul
     const b = blocks[block];
     plan.push({ i, from: 0, group: block, sectionStart: i === b.lo && b.name !== "", passes: [i], fold: null, ...more });
   };
-  for (const u of units) {
-    const names = (j) => joinTitles(span(0, u.k - 1).map((r) => blocks[u.from + r * u.L + j].title));
-    const startAt = plan.length;
-    if (u.k >= 2 && !u.t) {
-      // The run once; a single section made of one stretch, that stretch (not
-      // when that would stand more than MAX_LINES lines of words under it).
-      let one = u.L === 1 ? periodOf(sigs[u.from]) : null;
-      if (one && lyrics && u.k * one.times > MAX_LINES) {
-        const pass = (d) => span(0, u.k - 1).flatMap((r) => span(0, one.times - 1).map((q) => blocks[u.from + r].lo + q * one.period + d));
-        if (!span(0, one.period - 1).every((d) => sungAlike(pass(d)))) one = null;
-      }
-      const fold = folds++;
-      for (let j = 0; j < u.L; j++) {
-        const b = blocks[u.from + j];
-        const hi = one ? b.lo + one.period - 1 : b.hi;
-        for (const i of span(b.lo, hi)) {
-          const d = i - b.lo;
-          const passes = [];
-          for (let r = 0; r < u.k; r++) {
-            const lo = blocks[u.from + r * u.L + j].lo;
-            for (let q = 0; q < (one ? one.times : 1); q++) passes.push(lo + q * (one ? one.period : 0) + d);
-          }
-          put(i, u.from + j, { passes, fold, ...(i === b.lo && b.title ? { mark: names(j) } : {}) });
-        }
-      }
-      const times = u.k * (one ? one.times : 1);
-      plan[startAt].repeatStart = true;
-      Object.assign(plan[plan.length - 1], { repeatEnd: times, times: times > 2 ? times : 0 });
-      continue;
-    }
-    if (u.t) {
-      // Twice, but for the last bars: first and second endings.
-      const fold = folds++;
-      for (let j = 0; j < u.L; j++) {
-        const b = blocks[u.from + j];
-        const again = blocks[u.from + u.L + j];
-        for (const i of span(b.lo, b.hi)) {
-          const d = i - b.lo;
-          const ending = j === u.L - 1 && i > b.hi - u.t;
-          put(i, u.from + j, { passes: ending ? [i] : [i, again.lo + d], fold, ...(i === b.lo && b.title ? { mark: names(j) } : {}) });
-        }
-      }
-      plan[startAt].repeatStart = true;
-      plan[plan.length - u.t].ending = { n: 1, start: true };
-      const end1 = plan[plan.length - 1];
-      end1.ending = { ...(end1.ending || { n: 1 }), stop: "stop" };
-      end1.repeatEnd = 2;
-      const second = blocks[u.from + 2 * u.L - 1];
-      const tail = span(second.hi - u.t + 1, second.hi);
-      tail.forEach((i, k) => put(i, u.from + u.L - 1, { passes: [null, i], fold, ending: { n: 2, start: k === 0, stop: k === tail.length - 1 ? "discontinue" : null } }));
-      continue;
-    }
-    // One section (or stretch) as it is: inside it, runs of bars played again.
-    const b = blocks[u.from];
-    const runs = repeats ? runsOf(u.from) : [{ at: 0, p: b.hi - b.lo + 1, k: 1, t: 0 }];
+  blocks.forEach((b, q) => {
+    // Each section (or stretch) in the way chosen: its runs, each played once
+    // or between repeat signs.
+    const runs = ways[q][Math.min(ways[q].length - 1, (chosen && chosen.get(q)) || 0)];
     for (const r of runs) {
       const lo = b.lo + r.at;
       const at = plan.length;
@@ -629,7 +543,7 @@ export function chartPlan(grid, { compact = false, repeats = false, lyrics = nul
       for (const i of span(lo, lo + r.p - 1)) {
         const d = i - lo;
         const passes = r.k < 2 ? [i] : r.t ? (d < r.p - r.t ? [i, i + r.p] : [i]) : span(0, r.k - 1).map((q) => lo + q * r.p + d);
-        put(i, u.from, { passes, fold, ...(i === b.lo && b.title ? { mark: b.title } : {}) });
+        put(i, q, { passes, fold, ...(i === b.lo && b.title ? { mark: b.title } : {}) });
       }
       if (r.k < 2) continue;
       plan[at].repeatStart = true;
@@ -642,53 +556,16 @@ export function chartPlan(grid, { compact = false, repeats = false, lyrics = nul
       end1.ending = { ...(end1.ending || { n: 1 }), stop: "stop" };
       end1.repeatEnd = 2;
       const tail = span(lo + 2 * r.p - r.t, lo + 2 * r.p - 1);
-      tail.forEach((i, k) => put(i, u.from, { passes: [null, i], fold, ending: { n: 2, start: k === 0, stop: k === tail.length - 1 ? "discontinue" : null } }));
+      tail.forEach((i, k) => put(i, q, { passes: [null, i], fold, ending: { n: 2, start: k === 0, stop: k === tail.length - 1 ? "discontinue" : null } }));
     }
-  }
+  });
+  plan.ways = ways.map((list) => list.map((runs) => runs.filter((r) => r.k >= 2).length));
   return plan;
 }
 
-// Where the lines of the chart break (the measures starting one): a new line
-// at each section and every `perLine` measures (the count starting again at
-// each section); optimised (3.6.0), each section or stretch spread evenly
-// over lines of up to perLine + 1 measures. The pickup stays on the first
-// line.
-function lineBreaks(plan, perLine, optimize) {
-  const breaks = new Set();
-  const firstFull = plan.length && plan[0].pickup ? 1 : 0;
-  if (optimize) {
-    let k = firstFull;
-    while (k < plan.length) {
-      let end = k;
-      while (end + 1 < plan.length && plan[end + 1].group === plan[k].group) end++;
-      const count = end - k + 1;
-      const lines = Math.ceil(count / (perLine + 1));
-      const base = Math.floor(count / lines);
-      const extra = count % lines;
-      let at = k;
-      for (let l = 0; l < lines; l++) {
-        if (at > firstFull) breaks.add(at);
-        at += base + (l < extra ? 1 : 0);
-      }
-      k = end + 1;
-    }
-    return breaks;
-  }
-  let inLine = 0;
-  for (let k = firstFull; k < plan.length; k++) {
-    if (k > firstFull && (plan[k].sectionStart || inLine >= perLine)) {
-      breaks.add(k);
-      inLine = 0;
-    }
-    if (plan[k].sectionStart) inLine = 0;
-    inLine++;
-  }
-  return breaks;
-}
-
-// The words of the chart (3.8): for each measure of the plan, the <lyric>
+// The words of the chart (3.8.0): for each measure of the plan, the <lyric>
 // elements of each slash written (notes[k][n], n from the measure's first
-// slash written). A measure played once has its words on line 1; a repeat has
+// slash written), and their texts (words[k][n][line]). A measure played once has its words on line 1; a repeat has
 // those of each time on lines 1, 2… ("1.", "2." before its first word in
 // each), or on line 1 when it is sung the same each time (a chorus: each
 // section of a repeat on its own). The words of a beat past the slashes of
@@ -703,6 +580,7 @@ function lyricsOf(plan, lyrics, grid) {
   }
   const numbered = new Set(); // fold:group:line already numbered
   const notes = [];
+  const words = [];
   for (const m of plan) {
     const w = barWriting(grid, m.i);
     const count = Math.max(1, w.starts.length - Math.min(m.from || 0, w.starts.length - 1));
@@ -725,6 +603,7 @@ function lyricsOf(plan, lyrics, grid) {
         texts[n][r] = texts[n][r] ? `${texts[n][r]} ${t}` : t;
       }
     });
+    words.push(texts);
     notes.push(
       texts.map((byLine) =>
         byLine
@@ -733,7 +612,7 @@ function lyricsOf(plan, lyrics, grid) {
       ),
     );
   }
-  return { notes };
+  return { notes, words };
 }
 
 // The chart of a song: {title, grid (src/grid.js), shift (semitones: the key
@@ -750,83 +629,127 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   const view = chordView(texts, shift, { letters: true });
   const key = keySignature(texts, shift);
   const lines = Math.max(1, Math.round(+barsPerLine) || 4);
-  const plan = chartPlan(grid, { compact, repeats, lyrics });
-  const sung = lyrics ? lyricsOf(plan, lyrics, grid) : null;
-  const breaks = lineBreaks(plan, lines, optimize);
+  // 3.8.0: the measures of a line at most, one more than asked when spread
+  // (Optimize), and none wider than MuseScore's line (src/chartfit.js).
+  const cap = optimize ? lines + 1 : lines;
+  const spread = { even: !!optimize };
   const resolved = new Map();
   let before = null;
   for (let i = 0; i < grid.bars.length; i++) {
     before = barSlots(grid, i, before);
     resolved.set(i, before);
   }
-  const measures = [];
-  let written = null; // the time signature written last
-  let tempo = null; // the tempo written last, and its part
-  let part = -1;
-  let number = 0;
-  plan.forEach((m, k) => {
-    const i = m.i;
-    const w = barWriting(grid, i);
-    const { starts, barDiv } = w;
-    const next = plan[k + 1];
-    let x = "";
-    if (breaks.has(k)) x += '<print new-system="yes"/>';
-    const from = Math.min(m.from || 0, starts.length - 1);
-    const time = `<time><beats>${w.beats}</beats><beat-type>${w.beatType}</beat-type></time>`;
-    if (k === 0) {
-      x += `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>${key.fifths}</fifths><mode>${key.mode}</mode></key>${time}<clef><sign>G</sign><line>2</line></clef></attributes>`;
-    } else if (time !== written) x += `<attributes>${time}</attributes>`;
-    written = time;
-    // The repeat and the ending that start here.
-    if (m.repeatStart || (m.ending && m.ending.start)) {
-      x += '<barline location="left">';
-      if (m.repeatStart) x += '<bar-style>heavy-light</bar-style>';
-      if (m.ending && m.ending.start) x += `<ending number="${m.ending.n}" type="start">${m.ending.n}.</ending>`;
-      if (m.repeatStart) x += '<repeat direction="forward"/>';
-      x += "</barline>";
-    }
-    if (k === 0) {
-      x += tempoMark(w.part ? w.bpm : grid.bpm, w.meter);
-      tempo = Math.round(w.part ? w.bpm : grid.bpm);
-    } else if (tempoChange(parts, w, part, tempo)) {
-      // A part of the grid with another tempo (3.4.0): its tempo where it
-      // starts, when it is far enough from the one written last (3.7.0).
-      x += tempoMark(parts[w.part].bpm, w.meter);
-      tempo = Math.round(parts[w.part].bpm);
-    }
-    part = w.part;
-    if (m.mark) x += `<direction placement="above"><direction-type><rehearsal enclosure="rectangle">${esc(m.mark)}</rehearsal></direction-type></direction>`;
-    const slots = resolved.get(i);
-    const said = sung ? sung.notes[k] : null; // the words under each slash
-    for (let s = from; s < starts.length; s++) {
-      const dur = (s + 1 < starts.length ? starts[s + 1] : barDiv) - starts[s];
-      const hold = w.fermata && s === starts.length - 1;
-      const lyr = said ? said[s - from] || "" : "";
-      if (m.times && s === starts.length - 1) x += words(`x${m.times}`);
-      const list = slots && slots[s] ? chordWords(view.show(slots[s])) : [];
-      if (!list.length) {
-        x += slash(dur, hold, key.fifths < 0, lyr);
-        continue;
+  // The measures of a plan: [the <measure> tag, what is in it] (where the
+  // lines start comes after), and what each takes on a line in MuseScore.
+  const write = (plan) => {
+    const sung = lyrics ? lyricsOf(plan, lyrics, grid) : null;
+    const measures = [];
+    const widths = [];
+    let written = null; // the time signature written last
+    let tempo = null; // the tempo written last, and its part
+    let part = -1;
+    let number = 0;
+    plan.forEach((m, k) => {
+      const i = m.i;
+      const w = barWriting(grid, i);
+      const { starts, barDiv } = w;
+      const next = plan[k + 1];
+      let x = "";
+      // What the measure takes on a line in MuseScore (src/chartfit.js).
+      const room = { notes: [], time: null, bar: "", repeatStart: !!m.repeatStart, repeatEnd: !!m.repeatEnd };
+      const from = Math.min(m.from || 0, starts.length - 1);
+      const time = `<time><beats>${w.beats}</beats><beat-type>${w.beatType}</beat-type></time>`;
+      if (k === 0) {
+        x += `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>${key.fifths}</fifths><mode>${key.mode}</mode></key>${time}<clef><sign>G</sign><line>2</line></clef></attributes>`;
+      } else if (time !== written) {
+        x += `<attributes>${time}</attributes>`;
+        room.time = [w.beats, w.beatType];
       }
-      // Several chords on one beat: one slash, the chords at their offset in it.
-      const each = dur / list.length;
-      list.forEach((t, j) => {
-        const el = chartWord(t);
-        const at = Math.round(j * each);
-        if (el.harmony) x += at ? el.harmony.replace("</harmony>", `<offset>${at}</offset></harmony>`) : el.harmony;
-        else x += words(el.words, at);
+      written = time;
+      // The repeat and the ending that start here.
+      if (m.repeatStart || (m.ending && m.ending.start)) {
+        x += '<barline location="left">';
+        if (m.repeatStart) x += '<bar-style>heavy-light</bar-style>';
+        if (m.ending && m.ending.start) x += `<ending number="${m.ending.n}" type="start">${m.ending.n}.</ending>`;
+        if (m.repeatStart) x += '<repeat direction="forward"/>';
+        x += "</barline>";
+      }
+      if (k === 0) {
+        x += tempoMark(w.part ? w.bpm : grid.bpm, w.meter);
+        tempo = Math.round(w.part ? w.bpm : grid.bpm);
+      } else if (tempoChange(parts, w, part, tempo)) {
+        // A part of the grid with another tempo (3.4.0): its tempo where it
+        // starts, when it is far enough from the one written last (3.7.0).
+        x += tempoMark(parts[w.part].bpm, w.meter);
+        tempo = Math.round(parts[w.part].bpm);
+      }
+      part = w.part;
+      if (m.mark) x += `<direction placement="above"><direction-type><rehearsal enclosure="rectangle">${esc(m.mark)}</rehearsal></direction-type></direction>`;
+      const slots = resolved.get(i);
+      const said = sung ? sung.notes[k] : null; // the words under each slash
+      for (let s = from; s < starts.length; s++) {
+        const dur = (s + 1 < starts.length ? starts[s + 1] : barDiv) - starts[s];
+        const hold = w.fermata && s === starts.length - 1;
+        const lyr = said ? said[s - from] || "" : "";
+        room.notes.push({ quarters: dur / DIVISIONS, words: sung ? sung.words[k][s - from] || [] : [], chord: null });
+        if (m.times && s === starts.length - 1) x += words(`x${m.times}`);
+        const list = slots && slots[s] ? chordWords(view.show(slots[s])) : [];
+        const shown = list.map(chordShown).filter(Boolean);
+        if (shown.length) room.notes[room.notes.length - 1].chord = shown.join(" ");
+        if (!list.length) {
+          x += slash(dur, hold, key.fifths < 0, lyr);
+          continue;
+        }
+        // Several chords on one beat: one slash, the chords at their offset in it.
+        const each = dur / list.length;
+        list.forEach((t, j) => {
+          const el = chartWord(t);
+          const at = Math.round(j * each);
+          if (el.harmony) x += at ? el.harmony.replace("</harmony>", `<offset>${at}</offset></harmony>`) : el.harmony;
+          else x += words(el.words, at);
+        });
+        x += slash(dur, hold, key.fifths < 0, lyr);
+      }
+      // The bar line at its end: a repeat, an ending, a double bar line before
+      // a section (none before a repeat), the final one at the end.
+      const style = k === plan.length - 1 ? "light-heavy" : m.repeatEnd ? "light-heavy" : next && next.sectionStart && !next.repeatStart ? "light-light" : "";
+      const stop = m.ending && m.ending.stop ? `<ending number="${m.ending.n}" type="${m.ending.stop}"/>` : "";
+      const back = m.repeatEnd ? `<repeat direction="backward"${m.repeatEnd > 2 ? ` times="${m.repeatEnd}"` : ""}/>` : "";
+      if (style || stop || back) x += `<barline location="right">${style ? `<bar-style>${style}</bar-style>` : ""}${stop}${back}</barline>`;
+      room.bar = style;
+      widths.push(room);
+      const label = compact ? String(m.pickup ? 0 : ++number) : barNumber(grid, i);
+      measures.push([`<measure number="${esc(label)}"${m.pickup ? ' implicit="yes"' : ""}>`, x]);
+    });
+    return { measures, widths };
+  };
+  // The width of the measures a..b of a plan as a line: the first line with
+  // its indent and the time signature.
+  const widthOf = (plan, widths) => {
+    const first = barWriting(grid, plan[0].i);
+    return (a, b) => lineSpaces(widths.slice(a, b + 1), headerSpaces(key.fifths, a === 0, a === 0 ? [first.beats, first.beatType] : widths[a].time));
+  };
+  // The repeats (3.8.0): each section written in the way that takes the
+  // fewest lines (foldOptions()), as it is when no way takes fewer, the
+  // fewer repeats when two ways take as many.
+  let plan = chartPlan(grid, { compact, repeats });
+  if (repeats && plan.length) {
+    const chosen = new Map();
+    plan.ways.forEach((reps, q) => {
+      if (reps.length < 2) return;
+      let best = null;
+      reps.forEach((r, c) => {
+        const p = c ? chartPlan(grid, { compact, repeats, ways: new Map([[q, c]]) }) : plan;
+        const at = p.map((m, k) => (m.group === q ? k : -1)).filter((k) => k >= 0);
+        const count = runLines(p, at[0], at[at.length - 1], cap, widthOf(p, write(p).widths), spread);
+        if (!best || count < best.count || (count === best.count && r < best.r)) best = { c, count, r };
       });
-      x += slash(dur, hold, key.fifths < 0, lyr);
-    }
-    // The bar line at its end: a repeat, an ending, a double bar line before
-    // a section (none before a repeat), the final one at the end.
-    const style = k === plan.length - 1 ? "light-heavy" : m.repeatEnd ? "light-heavy" : next && next.sectionStart && !next.repeatStart ? "light-light" : "";
-    const stop = m.ending && m.ending.stop ? `<ending number="${m.ending.n}" type="${m.ending.stop}"/>` : "";
-    const back = m.repeatEnd ? `<repeat direction="backward"${m.repeatEnd > 2 ? ` times="${m.repeatEnd}"` : ""}/>` : "";
-    if (style || stop || back) x += `<barline location="right">${style ? `<bar-style>${style}</bar-style>` : ""}${stop}${back}</barline>`;
-    const label = compact ? String(m.pickup ? 0 : ++number) : barNumber(grid, i);
-    measures.push(`<measure number="${esc(label)}"${m.pickup ? ' implicit="yes"' : ""}>${x}</measure>`);
-  });
+      if (best.c) chosen.set(q, best.c);
+    });
+    if (chosen.size) plan = chartPlan(grid, { compact, repeats, ways: chosen });
+  }
+  const { measures, widths } = write(plan);
+  const breaks = plan.length ? fitLines(plan, cap, widthOf(plan, widths), spread) : new Set();
   const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const creators = [
     ["composer", composer],
@@ -844,7 +767,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     `<identification>${creators}${copyright ? `<rights>${esc(copyright)}</rights>` : ""}<encoding><software>${esc(software)}</software><encoding-date>${day}</encoding-date></encoding></identification>`,
     '<part-list><score-part id="P1"><part-name print-object="no">Chords</part-name><score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program></midi-instrument></score-part></part-list>',
     `<part id="P1">`,
-    ...measures,
+    ...measures.map(([open, x], k) => `${open}${breaks.has(k) ? '<print new-system="yes"/>' : ""}${x}</measure>`),
     "</part>",
     "</score-partwise>",
     "",

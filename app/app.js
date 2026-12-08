@@ -864,6 +864,7 @@ async function openSong(file, origin) {
     showView("player");
     renderPlayer(saved && saved.view);
     renderCredits(true);
+    renderChartLyrics();
     if (sectionMenu) sectionMenu.close();
     editor.songOpened({ differs: !!edits, built: !!(edits && edits.built), dirty: !!(saved && saved.dirty) });
     steps.reset(); // undo goes back as far as the song as it opened
@@ -3019,14 +3020,27 @@ try {
 let chartField = null;
 // 3.6.0: the chart made compact (src/musicxml.js chartPlan()): its lines
 // optimised and its repeats, each on until turned off, kept in this browser.
-// The trim and the pickup always.
-const CHART_OPTIONS = { optimize: "euteria-chart-optimize", repeats: "euteria-chart-repeats" };
+// The trim and the pickup always. 3.8.0: Lyrics, the words of the song under
+// the slashes, off until turned on, kept too; it can be turned on once the
+// song has words (chartLyrics()).
+const CHART_OPTIONS = { optimize: "euteria-chart-optimize", repeats: "euteria-chart-repeats", lyrics: "euteria-chart-lyrics" };
+const CHART_OFF = new Set(["lyrics"]); // off until turned on
 const chartOption = (k) => {
   try {
-    return localStorage.getItem(CHART_OPTIONS[k]) !== "0";
+    const v = localStorage.getItem(CHART_OPTIONS[k]);
+    return CHART_OFF.has(k) ? v === "1" : v !== "0";
   } catch (_) {
-    return true;
+    return !CHART_OFF.has(k);
   }
+};
+// The words of the song open for the chart (Map bar -> Map slot -> the words
+// starting there), or null: the app has none yet; they come with the lyrics
+// (the test page of lab/ writes them in its chart already).
+const chartLyrics = () => null;
+// Lyrics can be ticked only when the song has words.
+const renderChartLyrics = () => {
+  const box = $("chart-lyrics");
+  if (box) box.disabled = !chartLyrics();
 };
 
 function wireChart() {
@@ -3053,6 +3067,7 @@ function wireChart() {
       } catch (_) {}
     });
   }
+  renderChartLyrics();
   for (const k of DETAIL_FIELDS) {
     const input = $(`credit-${k}`);
     if (!input) continue; // the subtitle, no longer shown (3.5.0)
@@ -3167,6 +3182,8 @@ async function exportChart() {
     compact: true,
     optimize: $("chart-optimize").checked,
     repeats: $("chart-repeats").checked,
+    // 3.8.0: the words of the song, when it has some and Lyrics is ticked.
+    lyrics: $("chart-lyrics").checked ? chartLyrics() : null,
     software: `EUTERIA Web ${VERSION}`.trim(),
   });
   const name = `${safeName(title)}.musicxml`;

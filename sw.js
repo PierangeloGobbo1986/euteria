@@ -13,7 +13,7 @@
  */
 "use strict";
 
-const CACHE = "euteria-app-v69";
+const CACHE = "euteria-app-v70";
 const NETWORK_WAIT_MS = 4000;
 const SHELL = [
   "./",
@@ -43,6 +43,7 @@ const SHELL = [
   "src/align.js",
   "src/beats.js",
   "src/beats-worker.js",
+  "src/chartfit.js",
   "src/cqt.js",
   "src/chordnames.js",
   "src/chords.js",

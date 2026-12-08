@@ -18,8 +18,10 @@ version; the 0.x numbers below are those of its development releases. **3.0** (N
 2026) opens the way to a repository shared by the community: the details of the song and of
 its recording first (3.0), then the analysis of a song (its bars, sections and chords)
 exported and imported on its own, lined up with the listener's own copy, then the
-community itself. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is
-no longer kept (December 2026).
+community itself. **3.8.0** (December 2026): the chord chart with repeats only inside a
+section, where they save a line, its lines as MuseScore 4 keeps them, and the words of the
+song under it (*Lyrics*). 3.7.0 stays in the branch `v3.7.0`, to go back to if need be;
+version 2 is no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
 - Lyrics test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
@@ -292,34 +294,65 @@ song's own bars do that better, whatever the copy, and a file of 3.1 still impor
 fingerprint left unread).
 
 *Export for MuseScore* (2.8), in the same tab, writes the bars and chords as a chord chart
-in MusicXML, in the key of now, with a new line after *Bars per line* and at each
-section. Made compact (3.6.0, `chartPlan()` in `src/musicxml.js`): it starts at the first
-bar with a chord (or the first section, when that comes before: an intro of drums alone,
-named) and ends at the last one (or the last section); the one bar with chords right before
-the first section, that section starting after it, is a pickup, written from its first
-chord on (a beat when the band comes in on the 4th, three on the 2nd), a measure outside the
-count (`implicit`); the measures are numbered from 1. *Repeats* (on until turned off, beside
-*Bars per line*, kept in the browser): a section, or a run of sections, played again the same
-one after the other (the same name, the same chords on the same beats, the same bars) is
-written once between repeat signs, *x3* written over its end when played more than twice
-(`times`); two the same but for their last bar or two, with first and second endings; inside
-a section, or a stretch without one, a run of bars played again (4 + 4 the same, a vamp of two
-bars, the form of a tune and its solos) between repeat signs, or with endings when only its
-end differs: a run saving two bars at least, a bar alone played three times at least, never
-bars without chords; repeats are never nested, and the names of the sections folded are
-joined (*Verse 1-2*). *Optimize* (on too): each section on lines of its own, its measures
-spread evenly over lines of up to one more than *Bars per line* (with 4: 5 on one line, 6 as
-3 + 3, 10 as 5 + 5, 12 as 4 + 4 + 4), the pickup on the first. Without either the chart is
-written as before (but trimmed, and the pickup). The slashes are Bs on the middle line,
-flat in a key with flats (3.6.0: no natural sign on them in F, B♭…). Checked by the tests
-against music21 (the repeats played out give the chart written in full) and MuseScore 3,
-which opens and prints them. A grid in parts (3.4.0) is written with its changes: the time
-signature where the meter changes, the tempo where a part starts at another tempo (3.7.0:
+in MusicXML, in the key of now, with a new line at each section. Made compact (3.6.0,
+`chartPlan()` in `src/musicxml.js`): it starts at the first bar with a chord (or the first
+section, when that comes before: an intro of drums alone, named) and ends at the last one
+(or the last section); the one bar with chords right before the first section, that section
+starting after it, is a pickup, written from its first chord on (a beat when the band comes
+in on the 4th, three on the 2nd), a measure outside the count (`implicit`); the measures are
+numbered from 1.
+
+*Repeats* (on until turned off, beside *Bars per line*, kept in the browser; 3.8.0,
+`foldOptions()`): only inside a section, so that the chart reads straight through, and only
+where they save a line. A block of 4 bars or more played 2 to 4 times from the start of a
+section, the same chords on the same beats each time, is written once between repeat signs,
+*x3* or *x4* over its end (`times`); played twice, with first and second endings when only
+the last bar or two of the second time differ; the rest of the section after the block (half
+a block at most) written after the repeat. The end of a section held on one chord for 4 bars
+or more is written half, played twice (4 bars of A7 as 2 bars x2). Each section is written in
+the way that takes the fewest lines (cut as below), and as it is when no way takes fewer: a
+section that does not repeat stays as it is, and a repeat that saves no line is not written.
+Never across sections (two verses the same are both written out), never in a section
+without chords. Until 3.7 the repeats folded sections and runs of sections played again, and
+runs of bars inside a section down to a bar alone: a compact chart, but one to read like a
+treasure map, with no room for the words.
+
+*Optimize* (on too): each section on lines of its own, its measures spread over the fewest
+lines of up to one more than *Bars per line*, 4 measures a line at least where they fit (else
+3, 2…), the shortest line as long as can be, then as even as can be (with 4: 10 as 5 + 5, 12
+as 4 + 4 + 4, 6 as 3 + 3, 7 as 4 + 3); a section shorter than 4 measures ends the line before
+it when it fits there (an outro of one bar after the last chorus), or else is cut with the
+section before it (the first section, with the one after it); the pickup on the first line.
+Without *Optimize*, *Bars per line* measures a line and a new line at each section, as before.
+
+The lines (3.8.0, `src/chartfit.js`): MuseScore starts a new line by itself when a line is
+wider than the page, and the measure it moves stands alone on its line, stretched across the
+page. So the chart measures each line as MuseScore 4 lays it out in its default style (a staff
+space of 1.75 mm, A4 with margins of 15 mm: a line of 180 mm, 102.9 spaces): a quarter note
+3.5 spaces, a dotted quarter 4.4 (1.5 times as much for each doubling of the length), 1.84
+for each bar line, the clef and the key signature at the start of each line (the indent and
+the time signature too on the first); the words of a note centred under it in Edwin 10 pt
+(the widths of its letters taken from the font), a note moved right until its words clear
+those of the notes before by 0.25 spaces, the move shared among the notes between; the chord
+symbols centred over their notes, 0.5 spaces apart (as MuseScore 4.7 spaces them,
+`horizontalspacing.cpp`). A line is kept a space short of the page, for what this misses, and
+a line too wide is cut where it fits. Checked on three charts printed with MuseScore 4 (66
+lines): it foresaw every line MuseScore kept whole and every one it broke. Six bars of 4/4
+take 101.3 spaces without words, so a few words break them, and the first line, with its
+indent and time signature, holds five at most. Until 3.7 the lines were cut by counting
+measures alone: with *Bars per line* at 5 and *Optimize*, a first line of six, or a line of
+six with words, and with 8, lines of eight, which MuseScore broke.
+
+The slashes are Bs on the middle line, flat in a key with flats (3.6.0: no natural sign on
+them in F, B♭…). Checked by the tests against music21 (the repeats played out give the chart
+written in full), MuseScore 3, which opens and prints them, and the model of MuseScore 4's
+lines above. A grid in parts (3.4.0) is written with its changes: the time signature where
+the meter changes, the tempo where a part starts at another tempo (3.7.0:
 one 8% or more from the tempo written last, `TEMPO_STEP`, so that the small swings of a live
 recording, a few percent from part to part, leave the tempo of the start alone, and a real
 change is written; the drift is measured from the tempo written, so that a slow one is
-written once it has come to 8%; sections played at two tempos so told apart are never made
-one repeat, so that no real change is folded away), a bar shorter than its meter with as
+written once it has come to 8%; bars played at two tempos so told apart are never one block
+of a repeat, so that no real change is folded away), a bar shorter than its meter with as
 many beats as it has (2/4 for two beats of a 4/4), a bar longer, a stop, in its meter with a
 fermata on its last beat. The chart takes the details of the chart where MuseScore reads
 them for the frame at the top of the score: the title (`work-title`), the subtitle
@@ -332,21 +365,17 @@ layout or style is given, so MuseScore keeps its own; the details of the recordi
 written in it. Each detail typed is a change to save and one step to undo, kept in the
 browser until it is saved in the project (`music.chart_credits`, `music.recording`).
 
-The words of the song (the lyrics, for 3.8; used today by the lyrics test page, `lab/`):
+The words of the song (the lyrics, 3.8.0; used today by the lyrics test page, `lab/`):
 `chartXml({ lyrics })`, a map of bar to beat to the words starting there, writes each word
-under the slash of its beat (`<lyric>`), the chart otherwise the same. A section played
-again (a repeat) has the words of each time one line under the other, *1.* and *2.* before
-the first word of each, as a songbook writes its verses, or one line when it is sung the same
-each time (a chorus; each section of a repeat on its own); the words of a second ending go
-on the second line. The repeats are those of the chart without words, sections and runs of
-bars inside them alike (a verse of 8 bars played four times: its 8 bars, four lines of words
-under them); only a run played more than four times (`MAX_LINES`) with other words each time
-(a vamp sung over) is folded where its words are the same too, written out where they
-differ, so that no more than four lines stand under a repeat. The lines of the chart are
-those it has without words: MuseScore makes room for the words (checked with MuseScore 3 on
-the structure of a real song, words of the same lengths: five and six bars a line, four
-verses one under the other) and breaks a line of its own only where they do not fit.
-Without words, the chart is the very text it was (checked on 2,100 random charts).
+under the slash of its beat (`<lyric>`). A section folded has the words of each time one line
+under the other, *1.* and *2.* before the first word of each, as a songbook writes its verses
+(a verse of 8 bars played four times: its 8 bars, four lines of words under them), or one
+line when it is sung the same each time (a chorus); the words of a second ending go on the
+second line. The words count in the width of the lines (above). *Lyrics* (3.8.0, under
+*Optimize* and *Repeats*, off until ticked, kept in the browser): the words of the song in the
+chart; it can be ticked once the song has words, which come with the lyrics (until then, the
+lyrics test page writes them in its chart, with the options set in the app). Without words,
+or with none sung, the chart is the same.
 
 **The timeline** shows, from the top: the notes (2.21), the sections, the chords, the bar
 numbers under them (each number in line with its chord), the time scale, then the
@@ -1692,7 +1721,7 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
   library (`library.js`, `library-worker.js`), recent files (`recent.js`), per-song
   settings (`settings.js`), the grid and chords of a project, and their editing
   (`grid.js`), the clips of the tracks (`clips.js`), chord names read and transposed (`chordnames.js`), the chord chart in
-  MusicXML (`musicxml.js`), what an audio file says of itself in its tags (`tags.js`), the analysis shared on its own, pasted onto the song's bars and moved by the arrows (`shared.js`), the tuning of a song measured (`tuning.js`), the metronome's
+  MusicXML (`musicxml.js`) and the width of its lines in MuseScore 4 (`chartfit.js`), what an audio file says of itself in its tags (`tags.js`), the analysis shared on its own, pasted onto the song's bars and moved by the arrows (`shared.js`), the tuning of a song measured (`tuning.js`), the metronome's
   settings and clicks (`metronome.js`), waveform envelopes (`peaks.js`), the recording of takes (`recorder.js`)
   and their level (`level.js`),
   the separation (`separation.js`, `separate-worker.js`, `stft.js`, `resample.js`,
