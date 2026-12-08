@@ -2,7 +2,8 @@
 // track and the lyrics pasted: Whisper hears the voice, the lyrics are lined
 // up with what it heard (pass 1), then it reads the lyrics themselves over the
 // voice (pass 2); the times kept from the two (lab/lyrics-align.js
-// finalTimes) are the result. The lines light up as the song plays, under the
+// finalTimes), each moved to the attack of the voice it starts with
+// (snapToAttacks), are the result. The lines light up as the song plays, under the
 // sections of the project they are sung in, each line is judged right or
 // wrong, and a report (times and counts, no audio) is downloaded. The chord
 // chart of the app (its options as set in the app, in this browser) with the
@@ -14,7 +15,7 @@ import { readGrid, barAt, barNumber, slotTimes, barLength } from "../src/grid.js
 import { chartXml, readCredits } from "../src/musicxml.js";
 import { sectionTitles } from "../src/sections.js";
 import { tr } from "../src/i18n.js";
-import { RATE, parseLyrics, wordKey, alignWords, activity, placeWords, hearingWindows, readingWindows, readingText, finalTimes, lineSections, guessLanguage, sungBefore } from "./lyrics-align.js";
+import { RATE, parseLyrics, wordKey, alignWords, activity, placeWords, hearingWindows, readingWindows, readingText, finalTimes, voiceAttacks, snapToAttacks, lineSections, guessLanguage, sungBefore } from "./lyrics-align.js";
 import { MODELS, loadEngine, kindFor } from "./whisper-engine.js";
 
 const $ = (id) => document.getElementById(id);
@@ -55,7 +56,7 @@ const state = {
   ctx: null,
   song: null, // { fileName, title, credits, manifest, zip, tracks: [{ key, member }], grid, duration }
   buffers: new Map(), // key -> AudioBuffer (trimmed as the app does)
-  voice: null, // { key, samples (16 kHz mono), act }
+  voice: null, // { key, samples (16 kHz mono), act, attacks }
   engine: null,
   engineKey: "",
   result: null,
@@ -207,9 +208,10 @@ async function run() {
       status("Preparo la traccia…");
       const buffer = await decodeTrack(voiceKey);
       const samples = await toVoice(buffer);
-      state.voice = { key: voiceKey, samples, act: activity(samples) };
+      const act = activity(samples);
+      state.voice = { key: voiceKey, samples, act, attacks: voiceAttacks(samples, { act }) };
     }
-    const { samples, act } = state.voice;
+    const { samples, act, attacks } = state.voice;
     const language = $("language").value === "auto" ? guessLanguage($("lyrics").value) : $("language").value;
     const model = $("model").value;
     const cpu = $("cpu").checked;
@@ -304,11 +306,13 @@ async function run() {
       });
     }
     const kept = finalTimes({ lineOf, p1: Float64Array.from(keyed, (i) => p1[i]), known: Uint8Array.from(keyed, (i) => known[i]), p2: read, unsure, act });
+    // Each word on the attack of the voice it starts with.
+    const onVoice = snapToAttacks(kept.time, attacks);
     const final = Float64Array.from(p1);
     const how = new Array(words.length).fill("");
     keyed.forEach((i, k) => {
-      final[i] = kept.time[k];
-      how[i] = kept.from[k];
+      final[i] = onVoice.time[k];
+      how[i] = kept.from[k] + (onVoice.moved[k] ? "+attack" : "");
     });
     // Punctuation alone: with the word after it.
     for (const arr of [p1, p2, final]) {
@@ -333,6 +337,7 @@ async function run() {
       refineError,
       times,
       sung: act.total,
+      attacks: attacks.times.length,
     };
     state.marks = { final: new Map(), 1: new Map(), 2: new Map() };
     state.shown = "final";
@@ -608,10 +613,10 @@ function report() {
   state.shown = shown;
   const data = {
     page: "EUTERIA lab, testo",
-    version: 2,
+    version: 3,
     date: new Date().toISOString(),
     browser: navigator.userAgent,
-    song: { title: song.title, track: state.voice && state.voice.key, duration: r2(song.duration), bpm: grid ? grid.bpm : null, meter: grid ? grid.meter : null, bars: grid ? grid.bars.length : 0, sung_s: r2(r.sung) },
+    song: { title: song.title, track: state.voice && state.voice.key, duration: r2(song.duration), bpm: grid ? grid.bpm : null, meter: grid ? grid.meter : null, bars: grid ? grid.bars.length : 0, sung_s: r2(r.sung), attacks: r.attacks },
     engine: r.engine,
     language: r.language,
     times_s: Object.fromEntries(Object.entries(r.times).map(([k, v]) => [k, r2(v)])),

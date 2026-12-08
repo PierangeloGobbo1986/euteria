@@ -342,11 +342,11 @@ on the second line. The repeats are those of the chart without words, sections a
 bars inside them alike (a verse of 8 bars played four times: its 8 bars, four lines of words
 under them); only a run played more than four times (`MAX_LINES`) with other words each time
 (a vamp sung over) is folded where its words are the same too, written out where they
-differ, so that no more than four lines stand under a repeat. The lines
-leave room for the words: a line whose words would be wider than the page (about 2 mm a
-letter against the 170 mm of a line of A4, a slash at least 4.5 mm, as MuseScore spaces
-them) is spread over more lines; a line without words breaks as before. Without words, the
-chart is the very text it was (checked on 2,100 random charts).
+differ, so that no more than four lines stand under a repeat. The lines of the chart are
+those it has without words: MuseScore makes room for the words (checked with MuseScore 3 on
+the structure of a real song, words of the same lengths: five and six bars a line, four
+verses one under the other) and breaks a line of its own only where they do not fit.
+Without words, the chart is the very text it was (checked on 2,100 random charts).
 
 **The timeline** shows, from the top: the notes (2.21), the sections, the chords, the bar
 numbers under them (each number in line with its chord), the time scale, then the
@@ -1168,9 +1168,10 @@ or Edge.
    760 MB without; WebGPU only), downloaded from Hugging Face the first time and kept by the
    browser. The language from the lyrics (Italian or English, by their short words), or
    chosen.
-   - Pass 1: the voice at 16 kHz in windows of 30 s at most, cut where it is quietest, those
-     without singing left out (its level in frames of 50 ms, against its own quiet and
-     loud). Whisper says the words it hears and where each starts (the cross-attention of
+   - Pass 1: the voice at 16 kHz in windows of 30 s at most, cut where it is quietest, each
+     from 0.3 s before the voice sings, those without singing left out (its level in frames
+     of 50 ms, against its own quiet and loud). A window starting with seconds of music
+     alone pulled the times of its first words early (by a beat, in a test). Whisper says the words it hears and where each starts (the cross-attention of
      its decoder's alignment heads and dynamic time warping, as Transformers.js gives word
      times, the attention cut at the window's real length). The words pasted are lined up
      with the words heard (Needleman-Wunsch, the ends free; words compared without case,
@@ -1178,8 +1179,10 @@ or Edge.
      three letters or more or next to another match) takes the time it was heard, the others
      are spread over the singing between, by their letters; a word heard where the voice is
      silent is left out. A word that starts the other counts as alike ("you" and "you're");
-     a word matched but not trusted, or heard otherwise in its place, is a hint, its time
-     kept when it falls in order between the words matched around it.
+     a word heard otherwise in its place, between two words matched, is a hint, its time
+     kept when it falls in order between the words matched around it (a word heard
+     otherwise anywhere else is no hint: among seven lines of one word, it could be any of
+     them).
    - Pass 2: Whisper reads the lyrics themselves over the voice (the words given to its
      decoder, a window at a time, from the times of pass 1) and says where each starts.
      Whole lines in each window, a comma after the last word of each line (the pause between
@@ -1191,21 +1194,35 @@ or Edge.
      a word not heard that falls where the voice is silent moved to where it sings again
      (2 s at most, never past the next word); the first word of a line, not heard, far from
      the second (heard), brought just before it (a note held at the end of the line before
-     takes it early), unless both passes put it in the same place.
+     takes it early), unless both passes put it in the same place. Then each word on the
+     attack of the voice it starts with: the attacks are where the spectrum of the Vocals
+     track rises (spectral flux, 100 Hz to 6 kHz, frames of 32 ms every 10 ms, against its
+     own level around), where the voice sings and does not get softer (the end of a note
+     spreads the spectrum too); the words and the attacks are matched together (dynamic
+     programming: each attack one word's, in order), each word to an attack from 0.1 s
+     before its time to 0.45 s after it, the likelier the nearer to 0.15 s after it, or
+     left there. Whisper puts sung words early, often by 0.1 to 0.35 s (in the closing before
+     a consonant, at the end of the note before): measured on the Vocals tracks of two songs
+     (an acoustic one, a soul one), the words so moved land on the eighth notes of the grid
+     far more than Whisper's times (the concentration of their phase in the beat from 0.11
+     to 0.65, and from 0.09 to 0.20 for the soul one, sung more freely), and the last words
+     of the lines of the acoustic one on the downbeat they are sung on, where Whisper put
+     them a beat before.
 4. **Listen and judge**: the lyrics in a box as wide as the page, under the titles of the
    sections of the project they are sung in (by most of their words), the line sung lit and
    kept in the middle as the song plays (the Vocals or any other track), its word
    underlined; a click on a line plays from just before it; each line marked right or
    wrong; the result, pass 2 or pass 1 shown. A word sung a little before a beat (up to a
-   fifth of the beat) is on that beat. **Download the report**: a JSON file (version 2) with,
-   for every word, the time kept and where it comes from, both passes and their bar and
-   beat; each line's section; the windows, the chart's options, the marks and the counts (no
-   audio). **Download the chart with the lyrics**: the chord chart as the app exports it for
+   fifth of the beat) is on that beat. **Download the report**: a JSON file (version 3) with,
+   for every word, the time kept and where it comes from (heard, a hint, read, spread; moved
+   to a line's second word, to where the voice sings, to an attack), both passes and their
+   bar and beat; each line's section; the windows, the attacks found, the chart's options,
+   the marks and the counts (no audio). **Download the chart with the lyrics**: the chord chart as the app exports it for
    MuseScore, with the options set in the app in the same browser (bars per line, Optimize,
    Repeats), and each word under the beat it starts on (`src/musicxml.js`, below).
 
 Code: `lab/lyrics-align.js` (pure functions: the lyrics, the lining up, the singing, the
-windows, the times kept, the section of each line), `lab/whisper-engine.js`
+windows, the times kept, the attacks of the voice, the section of each line), `lab/whisper-engine.js`
 (Transformers.js), `lab/lyrics-lab.js` (the page). Checked with a stand-in for Whisper (a
 project of tone bursts where invented words are sung, its two verses one repeat in the
 chart): the real model runs only in the browser.

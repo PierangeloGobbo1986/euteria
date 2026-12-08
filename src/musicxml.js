@@ -57,9 +57,9 @@
 // songbook has the verses), or one line when they are the same (a chorus);
 // a run played more than MAX_LINES times with other words each time (a vamp
 // sung over) is folded only where its words are the same too, so that no more
-// lines than that stand under it. The lines of the chart leave room for the
-// words: a line takes fewer bars when its words would not fit (an estimate of
-// their width), so that MuseScore needs no breaks of its own.
+// lines than that stand under it. The lines of the chart are those it has
+// without words (MuseScore makes room for the words, and breaks a line of its
+// own only where they do not fit).
 
 import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
@@ -652,76 +652,43 @@ export function chartPlan(grid, { compact = false, repeats = false, lyrics = nul
 // at each section and every `perLine` measures (the count starting again at
 // each section); optimised (3.6.0), each section or stretch spread evenly
 // over lines of up to perLine + 1 measures. The pickup stays on the first
-// line. sizes (the words, 3.8: {widths, bases}, how wide each measure is
-// with its words and without, in mm; null without words): more lines where
-// the words make a line wider than the page (LINE_MM) and than it is without
-// them, so that a line without words breaks as before.
-const LINE_MM = 170; // the width of a line of the page for the measures (A4, without the clef and the key)
-function lineBreaks(plan, perLine, optimize, sizes = null) {
+// line.
+function lineBreaks(plan, perLine, optimize) {
   const breaks = new Set();
   const firstFull = plan.length && plan[0].pickup ? 1 : 0;
-  const sum = (list, a, b) => list.slice(a, b).reduce((t, x) => t + x, 0);
-  const over = (a, b) => !!sizes && sum(sizes.widths, a, b) > Math.max(LINE_MM, sum(sizes.bases, a, b));
-  // `count` measures from `from` spread evenly over `lines` lines: where each starts.
-  const layout = (from, count, lines) => {
-    const base = Math.floor(count / lines);
-    const extra = count % lines;
-    const starts = [];
-    let at = from;
-    for (let l = 0; l < lines; l++) {
-      starts.push(at);
-      at += base + (l < extra ? 1 : 0);
-    }
-    return starts;
-  };
   if (optimize) {
     let k = firstFull;
     while (k < plan.length) {
       let end = k;
       while (end + 1 < plan.length && plan[end + 1].group === plan[k].group) end++;
       const count = end - k + 1;
-      const lines = layout(k, count, Math.ceil(count / (perLine + 1)));
-      lines.forEach((a, l) => {
-        // A line too wide for its words: spread over as few more lines as fit.
-        const b = l + 1 < lines.length ? lines[l + 1] : end + 1;
-        let sub = [a];
-        while (sub.length < b - a && sub.some((x, q) => over(x, q + 1 < sub.length ? sub[q + 1] : b))) sub = layout(a, b - a, sub.length + 1);
-        for (const at of sub) if (at > firstFull) breaks.add(at);
-      });
+      const lines = Math.ceil(count / (perLine + 1));
+      const base = Math.floor(count / lines);
+      const extra = count % lines;
+      let at = k;
+      for (let l = 0; l < lines; l++) {
+        if (at > firstFull) breaks.add(at);
+        at += base + (l < extra ? 1 : 0);
+      }
       k = end + 1;
     }
     return breaks;
   }
   let inLine = 0;
-  let lineStart = firstFull;
   for (let k = firstFull; k < plan.length; k++) {
-    const full = inLine >= perLine || (inLine > 0 && over(lineStart, k + 1));
-    if (k > firstFull && (plan[k].sectionStart || full)) {
+    if (k > firstFull && (plan[k].sectionStart || inLine >= perLine)) {
       breaks.add(k);
       inLine = 0;
-      lineStart = k;
     }
-    if (plan[k].sectionStart) {
-      inLine = 0;
-      lineStart = k;
-    }
+    if (plan[k].sectionStart) inLine = 0;
     inLine++;
   }
   return breaks;
 }
 
-// The width of the words under a slash, in mm (a character of the lyrics'
-// type about 2 mm), the least a slash takes, and a bar line: as MuseScore
-// spaces them (8 bars of 4/4 on a line of A4, not 9).
-const CHAR_MM = 2;
-const SLASH_MM = 4.5;
-const BAR_MM = 2;
-const textMm = (text) => (text ? text.length * CHAR_MM + 2 : 0);
-
 // The words of the chart (3.8): for each measure of the plan, the <lyric>
 // elements of each slash written (notes[k][n], n from the measure's first
-// slash written), how wide the measure is with them and without (widths[k],
-// bases[k], mm). A measure played once has its words on line 1; a repeat has
+// slash written). A measure played once has its words on line 1; a repeat has
 // those of each time on lines 1, 2… ("1.", "2." before its first word in
 // each), or on line 1 when it is sung the same each time (a chorus: each
 // section of a repeat on its own). The words of a beat past the slashes of
@@ -736,8 +703,6 @@ function lyricsOf(plan, lyrics, grid) {
   }
   const numbered = new Set(); // fold:group:line already numbered
   const notes = [];
-  const widths = [];
-  const bases = [];
   for (const m of plan) {
     const w = barWriting(grid, m.i);
     const count = Math.max(1, w.starts.length - Math.min(m.from || 0, w.starts.length - 1));
@@ -767,10 +732,8 @@ function lyricsOf(plan, lyrics, grid) {
           .join(""),
       ),
     );
-    widths.push(texts.reduce((sum, byLine) => sum + Math.max(SLASH_MM, ...byLine.filter(Boolean).map(textMm)), BAR_MM));
-    bases.push(count * SLASH_MM + BAR_MM);
   }
-  return { notes, widths, bases };
+  return { notes };
 }
 
 // The chart of a song: {title, grid (src/grid.js), shift (semitones: the key
@@ -789,7 +752,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   const lines = Math.max(1, Math.round(+barsPerLine) || 4);
   const plan = chartPlan(grid, { compact, repeats, lyrics });
   const sung = lyrics ? lyricsOf(plan, lyrics, grid) : null;
-  const breaks = lineBreaks(plan, lines, optimize, sung);
+  const breaks = lineBreaks(plan, lines, optimize);
   const resolved = new Map();
   let before = null;
   for (let i = 0; i < grid.bars.length; i++) {

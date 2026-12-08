@@ -19,6 +19,8 @@
 // a line, not heard, far before the second, brought near it (a note held at
 // the end of the line before took it early).
 
+import { RealFFT, hannWindow } from "../src/stft.js";
+
 export const RATE = 16000; // what Whisper hears
 export const HOP = 0.05; // the frames of the voice's level, s
 const MAX_WORD = 1.2; // s of singing a word not heard takes at most, before the first heard and after the last
@@ -96,9 +98,11 @@ export function likeness(a, b) {
 // ends free (what Whisper invents before or after, the words pasted it did
 // not hear). pairs: [i, j, sim] for each word matched; anchors: Map i -> j of
 // those trusted (alike, and of three letters or more or next to another one
-// matched: "e", "a", "di" alone are not); weak: Map i -> j of the others
-// matched (a short word alone, a word heard otherwise in its place), hints
-// of where they are.
+// matched: "e", "a", "di" alone are not); weak: Map i -> j of the words heard
+// otherwise in their place, between two words matched (the word before and
+// the word after on both sides), hints of where they are. A word heard
+// otherwise elsewhere is no hint: among words sung again and again (seven
+// lines of the same word) it could be any of them.
 export function alignWords(pasted, heard) {
   const n = pasted.length;
   const m = heard.length;
@@ -150,7 +154,13 @@ export function alignWords(pasted, heard) {
     const near = (matched.get(a - 1) === b - 1) || (matched.get(a + 1) === b + 1);
     if (pasted[a].length >= 3 || near) anchors.set(a, b);
   }
-  const weak = new Map(pairs.filter((p) => !anchors.has(p[0])).map((p) => [p[0], p[1]]));
+  const weak = new Map();
+  pairs.forEach(([a, b, sim], k) => {
+    if (sim >= SAME) return;
+    const before = pairs[k - 1];
+    const after = pairs[k + 1];
+    if (before && after && before[0] === a - 1 && before[1] === b - 1 && before[2] >= SAME && after[0] === a + 1 && after[1] === b + 1 && after[2] >= SAME) weak.set(a, b);
+  });
   return { pairs, anchors, weak, score: top };
 }
 
@@ -326,16 +336,20 @@ export function placeWords(keys, heard, anchors, act, weak = new Map()) {
 }
 
 // The windows of pass 1: 30 s at most, cut where the voice is quietest in
-// their last 12 s, from the first singing; those with under 0.5 s of singing
-// left out.
-export function hearingWindows(act, { length = 30, min = 18 } = {}) {
+// their last 12 s; each from just before the voice sings (`lead` s), so that
+// none starts with a stretch without it (the music alone before the voice
+// pulls Whisper's times of the first words early); those with under 0.5 s of
+// singing left out.
+export function hearingWindows(act, { length = 30, min = 18, lead = 0.3 } = {}) {
   const out = [];
-  const firstOn = act.on.indexOf(1);
-  if (firstOn < 0) return out;
-  let s = Math.max(0, firstOn * act.hop - 0.5);
+  if (act.on.indexOf(1) < 0) return out;
+  let s = 0;
   const end = act.duration;
   const half = Math.round(0.25 / act.hop);
   while (s < end - 0.2) {
+    const sings = nextSinging(act, s);
+    if (!Number.isFinite(sings)) break;
+    s = Math.max(s, sings - lead);
     let to;
     if (s + length >= end) to = end;
     else {
@@ -520,6 +534,168 @@ export function lineSections(lineOf, barOf, sections, lines) {
     out[l] = best;
   });
   return out;
+}
+
+// The attacks of the voice: where its syllables start (a consonant, the voice
+// coming in after a breath), as the rise of its spectrum (spectral flux: the
+// log magnitudes from 100 Hz to 6 kHz growing from one frame of 32 ms to the
+// next, every 10 ms), against its own level around (minus the median, over
+// the 90th percentile less the median, of the second around, that never
+// under a tenth of the track's own: the noise of a silence is no attack): the
+// peaks of that rise at `least` or more, where the voice sings within 0.1 s
+// (act, activity(): the attacks of the music left in the track between the
+// lines left out), the level after them no more than `rise` dB under the
+// level before (3 dB: the end of a note, cut short or on a consonant, spreads
+// the spectrum too, but the voice gets softer). { hop, times, strength } (s,
+// a peak each).
+export const ATTACK_HOP = 0.01;
+export function voiceAttacks(samples, { rate = RATE, least = 1.5, act = null, rise = -3 } = {}) {
+  const win = 512;
+  const hop = Math.round(ATTACK_HOP * rate);
+  const frames = samples.length >= win ? 1 + Math.floor((samples.length - win) / hop) : 0;
+  const fft = new RealFFT(win);
+  const w = hannWindow(win);
+  const lo = Math.ceil((100 * win) / rate);
+  const hi = Math.floor((6000 * win) / rate);
+  const buf = new Float64Array(win);
+  let prev = new Float64Array(hi - lo + 1);
+  let cur = new Float64Array(hi - lo + 1);
+  const flux = new Float32Array(frames);
+  const db = new Float32Array(frames); // the level of each frame
+  for (let f = 0; f < frames; f++) {
+    const a = f * hop;
+    let e = 0;
+    for (let i = 0; i < win; i++) {
+      buf[i] = samples[a + i] * w[i];
+      e += buf[i] * buf[i];
+    }
+    db[f] = 10 * Math.log10(e / win + 1e-12);
+    fft.forward(buf);
+    let sum = 0;
+    for (let k = lo; k <= hi; k++) {
+      const v = Math.log1p(1000 * Math.hypot(fft.Xr[k], fft.Xi[k]));
+      cur[k - lo] = v;
+      if (f > 0 && v > prev[k - lo]) sum += v - prev[k - lo];
+    }
+    flux[f] = sum;
+    [prev, cur] = [cur, prev];
+  }
+  // Against the level around: a second, in blocks of 0.1 s; the track's own
+  // spread, the least of it.
+  const all = Float32Array.from(flux).sort();
+  const floor = 0.1 * Math.max(1e-6, all[Math.floor(0.9 * (frames - 1))] - all[(frames - 1) >> 1]);
+  const half = Math.round(0.5 / ATTACK_HOP);
+  const block = 10;
+  const norm = new Float32Array(frames);
+  const sorted = new Float32Array(2 * half + 1);
+  for (let b = 0; b < frames; b += block) {
+    const c = Math.min(frames - 1, b + (block >> 1));
+    let n = 0;
+    for (let k = c - half; k <= c + half; k++) sorted[n++] = flux[Math.max(0, Math.min(frames - 1, k))];
+    const v = sorted.subarray(0, n).sort();
+    const med = v[n >> 1];
+    const p90 = v[Math.min(n - 1, Math.floor(0.9 * n))];
+    for (let f = b; f < Math.min(frames, b + block); f++) norm[f] = Math.max(0, (flux[f] - med) / Math.max(p90 - med, floor));
+  }
+  const times = [];
+  const strength = [];
+  const center = win / (2 * rate); // a frame's time: the middle of its window
+  const sings = (t) => {
+    if (!act) return true;
+    for (let k = Math.max(0, Math.floor(t / act.hop)); k <= Math.min(act.on.length - 1, Math.floor((t + 0.1) / act.hop)); k++) if (act.on[k]) return true;
+    return false;
+  };
+  // The level after an attack against the level before it (dB, 50 ms each).
+  const level = (a, b) => {
+    let e = 0;
+    let n = 0;
+    for (let k = Math.max(0, a); k <= Math.min(frames - 1, b); k++) {
+      e += 10 ** (db[k] / 10);
+      n++;
+    }
+    return 10 * Math.log10(e / Math.max(1, n) + 1e-12);
+  };
+  for (let f = 1; f + 1 < frames; f++) {
+    if (norm[f] >= least && norm[f] >= norm[f - 1] && norm[f] > norm[f + 1] && sings(f * ATTACK_HOP + center) && level(f + 1, f + 5) - level(f - 5, f - 1) >= rise) {
+      times.push(f * ATTACK_HOP + center);
+      strength.push(norm[f]);
+    }
+  }
+  return { hop: ATTACK_HOP, times: Float64Array.from(times), strength: Float32Array.from(strength) };
+}
+
+// The words, in order, each moved to an attack of the voice near its time,
+// or left there: the attacks chosen together (dynamic programming), each the
+// start of one word only, the words in order, so that a word does not take
+// the attack of the one after it. An attack from `before` s before the time
+// to `after` s after it (Whisper puts a sung word early, often by 0.1-0.35 s:
+// in the closing before a consonant, at the end of the note before), worth
+// its strength (voiceAttacks) times how likely that distance is (a bell at
+// `mu` s, `sigma` wide); a word left where it is worth `stay`. Measured on
+// two songs (Back to Black, Rivers of Babylon): the words moved so land on
+// the eighth notes of the grid far more than Whisper's own times (the
+// concentration of their phase from 0.11 to 0.65, from 0.09 to 0.23).
+// times: the words' times (s). -> { time, moved } (moved 1 where an attack was
+// taken).
+export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu = 0.15, sigma = 0.25, least = 1.5, stay = 1, gap = 0.05 } = {}) {
+  const n = times.length;
+  const time = new Float64Array(n);
+  const moved = new Uint8Array(n);
+  if (!n) return { time, moved };
+  // The choices of each word: its own time, or an attack near it.
+  const cands = [];
+  let k0 = 0;
+  for (let i = 0; i < n; i++) {
+    const t = times[i];
+    while (k0 < attacks.times.length && attacks.times[k0] < t - before) k0++;
+    const list = [{ t, s: stay, q: -1 }];
+    for (let q = k0; q < attacks.times.length && attacks.times[q] <= t + after; q++) {
+      if (attacks.strength[q] < least) continue;
+      const d = attacks.times[q] - t;
+      list.push({ t: attacks.times[q], s: attacks.strength[q] * Math.exp(-0.5 * ((d - mu) / sigma) ** 2), q });
+    }
+    cands.push(list);
+  }
+  // The best total up to each choice, and the choice before it.
+  const best = cands.map((l) => new Float64Array(l.length).fill(-Infinity));
+  const back = cands.map((l) => new Int32Array(l.length).fill(-1));
+  cands[0].forEach((c, a) => (best[0][a] = c.s));
+  for (let i = 1; i < n; i++) {
+    cands[i].forEach((c, a) => {
+      let top = -Infinity;
+      let arg = -1;
+      cands[i - 1].forEach((prev, b) => {
+        if (best[i - 1][b] === -Infinity) return;
+        const ok = c.q < 0 ? c.t >= prev.t : c.t >= prev.t + gap && c.q !== prev.q;
+        if (ok && best[i - 1][b] > top) [top, arg] = [best[i - 1][b], b];
+      });
+      if (arg >= 0) {
+        best[i][a] = top + c.s;
+        back[i][a] = arg;
+      }
+    });
+    if (best[i].every((v) => v === -Infinity)) {
+      // Nothing in order (Whisper's times out of order): the word right after the best before.
+      let b = 0;
+      best[i - 1].forEach((v, x) => {
+        if (v > best[i - 1][b]) b = x;
+      });
+      cands[i][0] = { t: Math.max(cands[i][0].t, cands[i - 1][b].t), s: stay, q: -1 };
+      best[i][0] = best[i - 1][b] + stay;
+      back[i][0] = b;
+    }
+  }
+  let a = 0;
+  best[n - 1].forEach((v, x) => {
+    if (v > best[n - 1][a]) a = x;
+  });
+  for (let i = n - 1; i >= 0; i--) {
+    time[i] = cands[i][a].t;
+    moved[i] = cands[i][a].q >= 0 ? 1 : 0;
+    a = back[i][a] >= 0 ? back[i][a] : 0;
+  }
+  for (let i = 1; i < n; i++) if (time[i] < time[i - 1]) time[i] = time[i - 1];
+  return { time, moved };
 }
 
 // Whether the lyrics are Italian or English, by their short words.
