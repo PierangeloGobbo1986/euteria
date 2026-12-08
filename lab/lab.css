@@ -129,6 +129,8 @@ textarea {
   border-left: 3px solid transparent;
 }
 .line.stanza { margin-top: 18px; }
+.part { margin: 16px 0 4px; padding: 2px 10px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--gold); }
+.part:first-child { margin-top: 2px; }
 .line:hover { background: #20282c; }
 .line.now { color: var(--text); background: #222c2a; border-left-color: var(--gold); }
 .line .when { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }

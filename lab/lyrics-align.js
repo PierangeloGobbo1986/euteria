@@ -9,7 +9,15 @@
 // matched (and trusted) takes the time it was heard, the others are spread
 // over the singing between, by their letters. Pass 2: Whisper reads the words
 // pasted themselves, window by window, and says where each starts (the
-// cross-attention of its decoder, as for its own words).
+// cross-attention of its decoder, as for its own words): whole lines, a
+// comma where a line ends (a pause, as Whisper writes one), the word before
+// the window read first (a word of context, so that the first one is not
+// pulled to the window's start). The times kept (finalTimes): a word heard
+// where it was heard; one not heard where pass 2 read it, when that falls
+// between the words heard around it, else where pass 1 put it; a word put
+// where the voice is silent moved to where it sings again; the first word of
+// a line, not heard, far before the second, brought near it (a note held at
+// the end of the line before took it early).
 
 export const RATE = 16000; // what Whisper hears
 export const HOP = 0.05; // the frames of the voice's level, s
@@ -74,11 +82,23 @@ const SAME = 0.75; // alike enough to be the same word
 const GAP = -0.5;
 const score = (s) => (s >= SAME ? 1 + s : s >= 0.5 ? 0.2 : -1);
 
+// How alike two keys are as words sung: similarity(), and a word that starts
+// the other (of three letters or more: "you" and "youre", "walk" and
+// "walking") alike enough to be the same.
+export function likeness(a, b) {
+  const s = similarity(a, b);
+  if (s >= SAME) return s;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short.length >= 3 && long.startsWith(short) ? SAME : s;
+}
+
 // The words pasted (keys) lined up with the words heard (keys), in order, the
 // ends free (what Whisper invents before or after, the words pasted it did
 // not hear). pairs: [i, j, sim] for each word matched; anchors: Map i -> j of
 // those trusted (alike, and of three letters or more or next to another one
-// matched: "e", "a", "di" alone are not).
+// matched: "e", "a", "di" alone are not); weak: Map i -> j of the others
+// matched (a short word alone, a word heard otherwise in its place), hints
+// of where they are.
 export function alignWords(pasted, heard) {
   const n = pasted.length;
   const m = heard.length;
@@ -88,7 +108,7 @@ export function alignWords(pasted, heard) {
   const sims = new Float32Array((n + 1) * W);
   for (let i = 1; i <= n; i++) {
     for (let j = 1; j <= m; j++) {
-      const s = similarity(pasted[i - 1], heard[j - 1]);
+      const s = likeness(pasted[i - 1], heard[j - 1]);
       sims[i * W + j] = s;
       const diag = best[(i - 1) * W + j - 1] + score(s);
       const up = best[(i - 1) * W + j] + GAP;
@@ -130,7 +150,8 @@ export function alignWords(pasted, heard) {
     const near = (matched.get(a - 1) === b - 1) || (matched.get(a + 1) === b + 1);
     if (pasted[a].length >= 3 || near) anchors.set(a, b);
   }
-  return { pairs, anchors, score: top };
+  const weak = new Map(pairs.filter((p) => !anchors.has(p[0])).map((p) => [p[0], p[1]]));
+  return { pairs, anchors, weak, score: top };
 }
 
 // Where the voice sings: frames of HOP s, loud against the track's own quiet
@@ -208,10 +229,12 @@ export function timeOfSung(act, a) {
 }
 
 // The start and end of every word pasted (keys: their keys, "" for
-// punctuation alone): those anchored where they were heard, the others
-// spread by their letters over the singing between the anchors around them
-// (before the first and after the last: what their letters take).
-export function placeWords(keys, heard, anchors, act) {
+// punctuation alone): those anchored where they were heard (known 1), the
+// weak ones (alignWords) too where that falls between the anchors around
+// them, in order (known 2), the others spread by their letters over the
+// singing between (before the first and after the last: what their letters
+// take).
+export function placeWords(keys, heard, anchors, act, weak = new Map()) {
   const n = keys.length;
   const start = new Float64Array(n);
   const end = new Float64Array(n);
@@ -220,6 +243,27 @@ export function placeWords(keys, heard, anchors, act) {
     start[i] = heard[j].start;
     end[i] = Math.max(heard[j].end, heard[j].start + 0.05);
     known[i] = 1;
+  }
+  {
+    const strong = [...anchors.keys()].sort((a, b) => a - b);
+    let s = 0; // the first strong anchor after i
+    let lastWeak = -Infinity; // the start of the weak one placed last, since the strong one before
+    for (const [i, j] of [...weak].sort((a, b) => a[0] - b[0])) {
+      if (known[i]) continue;
+      while (s < strong.length && strong[s] < i) {
+        s++;
+        lastWeak = -Infinity;
+      }
+      const before = s > 0 ? end[strong[s - 1]] : -Infinity;
+      const after = s < strong.length ? start[strong[s]] : Infinity;
+      const t = heard[j].start;
+      if (t >= before - 0.02 && t <= after + 0.02 && t > lastWeak) {
+        start[i] = t;
+        end[i] = Math.max(heard[j].end, t + 0.05);
+        known[i] = 2;
+        lastWeak = t;
+      }
+    }
   }
   const weight = (i) => Math.max(1, keys[i].length) + 1;
   const spread = (lo, hi, a0, a1) => {
@@ -233,7 +277,7 @@ export function placeWords(keys, heard, anchors, act) {
       end[i] = timeOfSung(act, a0 + ((a1 - a0) * acc) / total);
     }
   };
-  const list = [...anchors.keys()].sort((a, b) => a - b);
+  const list = [...known.keys()].filter((i) => known[i]);
   if (!list.length) {
     // nothing heard: the words over all the singing
     if (n) spread(0, n - 1, 0, act.total);
@@ -316,26 +360,165 @@ export function hearingWindows(act, { length = 30, min = 18 } = {}) {
   return out;
 }
 
-// The windows of pass 2: the words (in order, by their start) that start in
-// the first `span` s of a window, at most `maxWords`; the audio from a little
-// before the first to 3 s after the last, 30 s at most.
-export function readingWindows(start, keys, duration, { span = 25, maxWords = 110, lead = 0.8, length = 30 } = {}) {
+// The windows of pass 2: whole lines (lineOf: the line of each word, start:
+// where pass 1 put it), those starting in the first `span` s of the window
+// and ending in its audio, `maxWords` words at most (a line too long for one
+// window is cut); context: the word before, read first when it is sung less
+// than `near` s before (its own time not kept, -1 none); the audio from just
+// before it (else from a little before the first word) to 3 s after the last,
+// 30 s at most.
+export function readingWindows(start, keys, lineOf, duration, { span = 25, maxWords = 110, lead = 0.8, length = 30, near = 6 } = {}) {
   const out = [];
-  let i = 0;
   const n = start.length;
+  let i = 0;
+  let prev = -1; // the last word read
   while (i < n) {
     while (i < n && !keys[i]) i++;
     if (i >= n) break;
-    const from = Math.max(0, start[i] - lead);
+    const context = prev >= 0 && start[i] - start[prev] <= near ? prev : -1;
+    const from = Math.max(0, context >= 0 ? Math.min(start[context] - 0.2, start[i] - lead) : start[i] - lead);
     const words = [];
-    while (i < n && words.length < maxWords && (start[i] < from + span || !words.length)) {
-      if (keys[i]) words.push(i);
-      i++;
+    let k = i;
+    while (k < n) {
+      let e = k; // the end of the line of k
+      while (e + 1 < n && lineOf[e + 1] === lineOf[k]) e++;
+      const line = [];
+      for (let q = k; q <= e; q++) if (keys[q]) line.push(q);
+      if (!words.length) {
+        // The first line: all of it that fits.
+        let take = 0;
+        while (take < line.length && take < maxWords && (take === 0 || start[line[take]] < from + span)) take++;
+        words.push(...line.slice(0, take));
+        if (take < line.length) {
+          k = line[take];
+          break;
+        }
+        k = e + 1;
+        continue;
+      }
+      if (line.length && (words.length + line.length > maxWords || start[line[0]] >= from + span || start[line[line.length - 1]] >= from + length - 2)) break;
+      words.push(...line);
+      k = e + 1;
     }
-    const lastStart = start[words[words.length - 1]];
-    const to = Math.min(duration, from + length, Math.max(lastStart + 3, from + 2));
-    out.push({ from, to, words });
+    i = k;
+    prev = words[words.length - 1];
+    const to = Math.max(Math.min(duration, from + length, Math.max(start[prev] + 3, from + 2)), Math.min(from + 0.5, duration));
+    out.push({ from: Math.min(from, Math.max(0, to - 0.5)), to, words, context });
   }
+  return out;
+}
+
+// The text Whisper reads for a word of pass 2: a comma after the last word of
+// a line, where it has no punctuation of its own (the pause between lines,
+// as Whisper writes it when it hears one).
+export function readingText(text, lineEnd) {
+  return lineEnd && !/[.,;:!?…]["'”’)]*$/.test(text) ? `${text},` : text;
+}
+
+const median = (list) => {
+  if (!list.length) return NaN;
+  const s = [...list].sort((a, b) => a - b);
+  const h = s.length >> 1;
+  return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2;
+};
+
+// The time of the next singing at or after t (frames of act), Infinity none.
+export function nextSinging(act, t) {
+  let k = Math.max(0, Math.floor(t / act.hop + 1e-9));
+  while (k < act.on.length && !act.on[k]) k++;
+  return k < act.on.length ? Math.max(t, k * act.hop) : Infinity;
+}
+
+// The times kept for the words (see above), given for each word with a key:
+// lineOf, p1 (pass 1), known (placeWords: 1 heard, 2 a hint, 0 none), p2
+// (pass 2, null without it), unsure (1 where pass 2 is not to be trusted: the
+// first word of a window without context), act (null: no silence known).
+// -> { time, from } (from: "heard", "hint", "read", "spread", with "+line"
+// or "+voice" when moved).
+export function finalTimes({ lineOf, p1, known, p2 = null, unsure = null, act = null }) {
+  const n = p1.length;
+  const time = new Float64Array(n);
+  const from = new Array(n);
+  // The words heard (and hints) around each word: the bounds of pass 2.
+  const prevKnown = new Float64Array(n);
+  const nextKnown = new Float64Array(n);
+  let last = -Infinity;
+  for (let i = 0; i < n; i++) {
+    prevKnown[i] = last;
+    if (known[i]) last = p1[i];
+  }
+  last = Infinity;
+  for (let i = n - 1; i >= 0; i--) {
+    nextKnown[i] = last;
+    if (known[i]) last = p1[i];
+  }
+  for (let i = 0; i < n; i++) {
+    if (known[i]) {
+      time[i] = p1[i];
+      from[i] = known[i] === 1 ? "heard" : "hint";
+    } else if (p2 && Number.isFinite(p2[i]) && !(unsure && unsure[i]) && p2[i] >= prevKnown[i] && p2[i] <= nextKnown[i]) {
+      time[i] = p2[i];
+      from[i] = "read";
+    } else {
+      time[i] = p1[i];
+      from[i] = "spread";
+    }
+  }
+  for (let i = 1; i < n; i++) if (time[i] < time[i - 1]) time[i] = time[i - 1];
+  // A word not heard where the voice is silent: where it sings again, before
+  // the next word (2 s at most).
+  if (act) {
+    for (let i = 0; i < n; i++) {
+      if (known[i]) continue;
+      const k = Math.floor(time[i] / act.hop);
+      if (k < 0 || k >= act.on.length || act.on[k]) continue;
+      const t = nextSinging(act, time[i]);
+      const limit = i + 1 < n ? time[i + 1] - 0.05 : Infinity;
+      if (t - time[i] <= 2 && t <= limit) {
+        time[i] = t;
+        from[i] += "+voice";
+      }
+    }
+  }
+  // The first word of a line, not heard, far before the second (heard):
+  // just before it, by the gaps of the line; not when the two passes put it
+  // in the same place (within 0.3 s: each on its own, they agree).
+  for (let i = 0; i < n; i++) {
+    if (known[i] || (i > 0 && lineOf[i - 1] === lineOf[i])) continue;
+    if (p2 && Number.isFinite(p2[i]) && Math.abs(p2[i] - p1[i]) <= 0.3) continue;
+    const words = [];
+    for (let k = i; k < n && lineOf[k] === lineOf[i]; k++) words.push(k);
+    if (words.length < 2 || known[words[1]] !== 1) continue;
+    const gaps = [];
+    for (let q = 1; q + 1 < words.length; q++) gaps.push(time[words[q + 1]] - time[words[q]]);
+    const gap = Math.min(0.8, Math.max(0.15, Number.isFinite(median(gaps)) ? median(gaps) : 0.5));
+    const second = time[words[1]];
+    if (second - time[i] > Math.max(1, 2.5 * gap)) {
+      time[i] = Math.max(i > 0 ? time[i - 1] + 0.05 : 0, second - gap);
+      from[i] += "+line";
+    }
+  }
+  for (let i = 1; i < n; i++) if (time[i] < time[i - 1]) time[i] = time[i - 1];
+  return { time, from };
+}
+
+// The part of the song each line is sung in: the section (sections: [{lo,
+// hi}], bars) of most of its words (barOf: the bar of each word, -1 before the
+// first; lineOf: the line of each), the later on a tie (a pickup goes with
+// what it leads to); -1 none.
+export function lineSections(lineOf, barOf, sections, lines) {
+  const out = new Array(lines).fill(-1);
+  const votes = Array.from({ length: lines }, () => new Map());
+  lineOf.forEach((l, i) => {
+    const s = sections.findIndex((x) => barOf[i] >= x.lo && barOf[i] <= x.hi);
+    votes[l].set(s, (votes[l].get(s) || 0) + 1);
+  });
+  votes.forEach((v, l) => {
+    let best = -1;
+    let most = 0;
+    for (const [s, c] of v) if (s >= 0 && (c > most || (c === most && s > best))) [best, most] = [s, c];
+    out[l] = best;
+  });
   return out;
 }
 

@@ -7,6 +7,7 @@
 <meta name="robots" content="noindex">
 <title>EUTERIA Lab · Testo</title>
 <link rel="stylesheet" href="lab.css">
+<script src="../version.js"></script>
 <script type="module" src="lyrics-lab.js"></script>
 </head>
 <body>
@@ -32,7 +33,7 @@
 
   <section class="card">
     <h2>2 · Testo</h2>
-    <textarea id="lyrics" rows="10" spellcheck="false" placeholder="Incolla qui il testo: una riga per ogni verso cantato, una riga vuota tra le strofe."></textarea>
+    <textarea id="lyrics" rows="10" spellcheck="false" placeholder="Incolla qui il testo: una riga per ogni verso cantato. Le righe vuote tra le strofe non servono: le parti le prende dalla struttura del progetto."></textarea>
     <p id="text-info" class="status"></p>
   </section>
 
@@ -64,13 +65,14 @@
       <span id="clock" class="clock">0:00</span>
       <label>Ascolta <select id="listen"></select></label>
       <label>Mostra <select id="pass">
+        <option value="final">Risultato</option>
         <option value="2">Passata 2</option>
         <option value="1">Passata 1</option>
       </select></label>
     </div>
     <p id="stats" class="hint"></p>
     <div id="lyrics-view" class="lyrics-view" tabindex="-1"></div>
-    <p class="hint">Un clic su una riga fa partire il brano da lì. Per ogni riga premi ✓ se parte al momento giusto e le parole le vanno dietro, ✗ se no. Le parole in chiaro sono quelle che Whisper ha sentito; passandoci sopra vedi il loro tempo e la battuta.</p>
+    <p class="hint">Un clic su una riga fa partire il brano da lì. Per ogni riga premi ✓ se parte al momento giusto e le parole le vanno dietro, ✗ se no. Le righe stanno sotto la parte della struttura in cui sono cantate. Le parole in chiaro sono quelle che Whisper ha sentito; passandoci sopra vedi il loro tempo e la battuta. Risultato: i tempi tenuti dalle due passate (le parole sentite dove sono state sentite, le altre dove le ha lette la passata 2, se torna).</p>
     <div class="row">
       <span id="marks" class="status"></span>
     </div>
@@ -78,6 +80,7 @@
       <button id="report" type="button" class="primary">Scarica il resoconto</button>
       <button id="chart" type="button">Scarica lo spartito con il testo (MusicXML)</button>
     </div>
+    <p id="chart-info" class="hint"></p>
   </section>
 </main>
 </body>
