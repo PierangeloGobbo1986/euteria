@@ -27,7 +27,10 @@ chart. **3.10.0** (December 2026): the *Lyrics* card under the tracks, the words
 under the chords as the chart writes them, the bar playing lit; corrected there by dragging
 the words to the beats where they are sung (those passed over pushed on); the first word of a
 line placed where the voice comes in again after a pause; the smartphone reads them in the card.
-3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
+**3.10.1** (December 2026): a word is written on the beat nearest to it, one sung on the "and"
+on the next beat (an anticipation), measured on Rivers of Babylon corrected by hand; the words
+placed by hand in 3.10.0 stay on their beats; the chart's *Lyrics* ticked for each song with
+words. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
 kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
@@ -376,18 +379,21 @@ written in it. Each detail typed is a change to save and one step to undo, kept 
 browser until it is saved in the project (`music.chart_credits`, `music.recording`).
 
 The words of the song (3.8.0; since 3.9.0 the song's lyrics, below:
-`src/lyrics.js` `chartWords()`, each word on the beat it starts on, a word sung a fifth of a
-beat early or less on that beat, two on one beat together):
+`src/lyrics.js` `chartWords()`, each word on the beat nearest to it, two on one beat together;
+3.10.1: from half a beat before a beat, on it, so a word sung on the "and" goes on the next
+beat, as a lead sheet writes an anticipation, the "and" of 4 on the next bar's first beat;
+3.8.0 to 3.10.0: from a fifth of a beat before it):
 `chartXml({ lyrics })`, a map of bar to beat to the words starting there, writes each word
 under the slash of its beat (`<lyric>`). A section folded has the words of each time one line
 under the other, *1.* and *2.* before the first word of each, as a songbook writes its verses
 (a verse of 8 bars played four times: its 8 bars, four lines of words under them), or one
 line when it is sung the same each time (a chorus); the words of a second ending go on the
 second line. The words count in the width of the lines (above). *Lyrics* (3.8.0, under
-*Optimize* and *Repeats*, off until ticked, kept in the browser): the words of the song in the
-chart; it can be ticked once the song has lyrics placed on its bars (the lyrics test page
-writes them in its chart too, with the options set in the app). Without words, or with none
-sung, the chart is the same.
+*Optimize* and *Repeats*): the words of the song in the chart; it can be ticked once the song
+has lyrics placed on its bars, and since 3.10.1 it is ticked then, when such a song is opened
+or its words are placed, and stays as chosen for that song (before, off until ticked, kept in
+the browser). The lyrics test page writes them in its chart too, with the options set in the
+app. Without words, or with none sung, the chart is the same.
 
 **The lyrics** (3.9.0; 3.10.0: the *Lyrics* card under the tracks, `app/lyrics-sheet.js`, and
 the tab *Lyrics*, after *Tracks*, on a computer only, `app/lyrics-panel.js`; `src/lyrics.js`).
@@ -422,7 +428,8 @@ between them; a bar whose words need more is as wide as two bars, or a row (ther
 on more lines), so that the bar lines stay in line as in a chart. In each bar its number, the
 note that starts on it, and its beats (the slots a chord may start on: four in 4/4, two in
 6/8), a dotted line between them: the chord that starts on a beat over it (in the key and the
-names shown), the words that start on it under it. As the song plays its bar is lit, a gold
+names shown), the words written on it under it (the nearest beat to where each starts, above).
+As the song plays its bar is lit, a gold
 line runs across its beats and the word sung is gold; the card scrolls inside itself (as high
 as the window under the transport) to keep the bar playing in view, but not for three seconds
 after it is scrolled by hand. A song without bars, or lyrics without times yet, shows the lines
@@ -432,8 +439,9 @@ Corrections by hand, in the card, on a computer. A click on a word selects it (o
 takes the song to the start of its bar (playing, it plays on from there); a click on a beat
 takes the song to that beat. Dragged (a ghost of the word follows the pointer, the beat under it
 lit, the card scrolling at its top and bottom edges), a word goes to the beat it is dropped on
-(`shiftWords()`): where the *Vocals* track starts a sound in the first two thirds of that beat
-(its attacks and where it comes in again), else at the start of the beat; with the words
+(`shiftWords()`): where the *Vocals* track starts a sound in that beat, before its half (3.10.1;
+the part after it is written on the next beat; its attacks and where it comes in again), else
+at the start of the beat; with the words
 already on that beat (after them, moving later; before them, moving earlier); the words it
 passes over are pushed on, each a beat after the one before it where it was so (on the same
 beat where it shared it), as far as needed, never past the first or the last beat of the song
@@ -1271,7 +1279,10 @@ the app.
   chosen)}`; the words are those of the text, a line per line, split at the spaces, in order
   (a word of punctuation alone takes the time of the word after it). Times of another number
   than the words are dropped. 3.9.0 wrote `fixed`, the lines pinned: 3.10.0 reads their words
-  as placed by hand (and writes `hand`).
+  as placed by hand (and writes `hand`). 3.10.1 opens a song with a word placed by hand from
+  the half of a beat to its last fifth (written then on that beat, now on the next) with that
+  word just before the half, on the beat 3.10.0 wrote it on (`keepHandBeats()`; not a change
+  to save).
 - **The fine tuning** (2.18): `practice.transpose_cents`, written by EUTERIA Web when the
   song is moved by some cents (−50 to 50, on top of the key of `transpose_semitones`);
   without it, none. The song's own tuning, measured, is not saved: it is measured again.
@@ -1338,8 +1349,8 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
    sections of the project they are sung in (by most of their words), the line sung lit and
    kept in the middle as the song plays (the Vocals or any other track), its word
    underlined; a click on a line plays from just before it; each line marked right or
-   wrong; the result, pass 2 or pass 1 shown. A word sung a little before a beat (up to a
-   fifth of the beat) is on that beat. **Download the report**: a JSON file (version 3) with,
+   wrong; the result, pass 2 or pass 1 shown. A word is on the beat nearest to it (3.10.1;
+   before, a word up to a fifth of a beat before a beat was on it). **Download the report**: a JSON file (version 3) with,
    for every word, the time kept and where it comes from (heard, a hint, read, spread; moved
    to a line's second word, to where the voice sings, to an attack), both passes and their
    bar and beat; each line's section; the windows, the attacks found, the chart's options,

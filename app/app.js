@@ -41,7 +41,7 @@ import { Ribbon } from "./ribbon.js";
 import { clipsToManifest, scaleClips, sameClips, clipsOf, cut as cutClip, remove as removeClips } from "../src/clips.js";
 import { sortable } from "./sortable.js";
 import { tr, trn, lang, setLang, onLangChange, translatePage, LANGUAGES } from "../src/i18n.js";
-import { readLyrics, lyricsFields, lyricsFrom, sameLyrics, chartWords, pasteLyrics, placedCount } from "../src/lyrics.js";
+import { readLyrics, lyricsFields, lyricsFrom, sameLyrics, chartWords, pasteLyrics, placedCount, keepHandBeats } from "../src/lyrics.js";
 import { LyricsPanel } from "./lyrics-panel.js";
 import { LyricsSheet } from "./lyrics-sheet.js";
 
@@ -877,6 +877,11 @@ async function openSong(file, origin) {
     const edits = saved && saved.edits;
     app.grid = readGrid(song.manifest, song.duration);
     if (edits) app.grid = applyGridEdits(app.grid, edits, song.duration);
+    // 3.10.1: the words placed by hand on the beats where 3.10.0 wrote them
+    // (src/lyrics.js keepHandBeats(); not a change to save).
+    const same = app.lyrics === app.lyricsSaved;
+    app.lyricsSaved = keepHandBeats(app.lyricsSaved, app.grid);
+    app.lyrics = same ? app.lyricsSaved : keepHandBeats(app.lyrics, app.grid);
     const practice = (song.manifest && song.manifest.practice) || {};
     app.gridVisible = saved && typeof saved.grid === "boolean" ? saved.grid : practice.grid_visible !== false;
     app.chordsKey = saved && typeof saved.chordsKey === "boolean" ? saved.chordsKey : practice.transpose_chords !== false;
@@ -3049,28 +3054,35 @@ let chartField = null;
 // 3.6.0: the chart made compact (src/musicxml.js chartPlan()): its lines
 // optimised and its repeats, each on until turned off, kept in this browser.
 // The trim and the pickup always. 3.8.0: Lyrics, the words of the song under
-// the slashes, off until turned on, kept too; it can be turned on once the
-// song has words (chartLyrics()).
-const CHART_OPTIONS = { optimize: "euteria-chart-optimize", repeats: "euteria-chart-repeats", lyrics: "euteria-chart-lyrics" };
-const CHART_OFF = new Set(["lyrics"]); // off until turned on
+// the slashes; it can be ticked once the song has words (chartLyrics());
+// 3.10.1: ticked then, for each song (renderChartLyrics()).
+const CHART_OPTIONS = { optimize: "euteria-chart-optimize", repeats: "euteria-chart-repeats" };
 const chartOption = (k) => {
   try {
-    const v = localStorage.getItem(CHART_OPTIONS[k]);
-    return CHART_OFF.has(k) ? v === "1" : v !== "0";
+    return localStorage.getItem(CHART_OPTIONS[k]) !== "0";
   } catch (_) {
-    return !CHART_OFF.has(k);
+    return true;
   }
 };
 // The words of the song open for the chart (Map bar -> Map slot -> the words
 // starting there, src/lyrics.js chartWords()), or null: no lyrics placed on
 // its bars (3.9.0: the Lyrics tab).
 const chartLyrics = () => (player.song ? chartWords(app.lyrics, app.grid) : null);
-// Lyrics can be ticked only when the song has words.
-// (Cheap: as the page is updated, the bars found after the lyrics too.)
+// Lyrics can be ticked only when the song has words; it is ticked when a
+// song with words is opened, or its words are placed on its bars (3.10.1),
+// and stays as chosen then for the song. (Cheap: as the page is updated, the
+// bars found after the lyrics too.)
+let chartLyricsFor = null; // the song with words the box was ticked for
 const renderChartLyrics = () => {
   const box = $("chart-lyrics");
-  const off = !(player.song && app.lyrics && app.grid.bars.length && placedCount(app.lyrics));
-  if (box && box.disabled !== off) box.disabled = off;
+  if (!box) return;
+  const on = !!(player.song && app.lyrics && app.grid.bars.length && placedCount(app.lyrics));
+  if (box.disabled !== !on) box.disabled = !on;
+  const song = on ? player.song : null;
+  if (song !== chartLyricsFor) {
+    chartLyricsFor = song;
+    box.checked = !!song;
+  }
 };
 
 // ----- the lyrics (3.9.0) -----------------------------------------------------------------

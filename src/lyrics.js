@@ -220,35 +220,68 @@ export function wordAt(lyrics, t, ahead = 0.08) {
 
 // ----- the chart and the sections ---------------------------------------------------
 
-// A word sung a little before a beat (singers do; Whisper's times are often a
-// little early too) is written on that beat: up to this share of the beat
-// before it.
-export const AHEAD = 0.2;
+// A word is written on the beat nearest to it: one sung a little before a
+// beat (singers do; Whisper's times are often a little early too), and one
+// sung on the "and" of the beat before (an anticipation, as a lead sheet
+// writes it: the "and" of 4 on the next bar's first beat), on that beat: up
+// to this share of the beat before it (3.10.1; 3.9.0 and 3.10.0: a fifth).
+export const AHEAD = 0.5;
+const AHEAD_310 = 0.2;
 
-// The bar of time t and its beat (the slot a chord may start on, the slash
-// the chart writes for it): {bar, slot}, bar -1 before the first. A time a
-// little before a beat (AHEAD of it) is on that beat.
-export function beatOf(grid, t) {
+// The slot of time t: {bar, slot, start, end} (start and end: the times of
+// the slot and of the next one; a slot of an irregular bar past its end
+// skipped), bar -1 before the first bar.
+function slotAt(grid, t) {
   const bars = grid.bars;
-  if (!bars.length) return { bar: -1, slot: 0 };
   const bar = barAt(grid, t);
-  if (bar < 0) {
-    const first = slotTimes(grid, 0);
-    const len = (first.length > 1 ? first[1] : bars[0] + barLength(grid, 0)) - first[0];
-    return bars[0] - t <= AHEAD * len ? { bar: 0, slot: 0 } : { bar: -1, slot: 0 };
-  }
+  if (bar < 0) return { bar: -1, slot: 0, start: NaN, end: NaN };
   const at = slotTimes(grid, bar);
   let slot = 0;
   for (let k = 1; k < at.length; k++) if (t >= at[k] - 1e-6 && at[k] > at[k - 1]) slot = k;
   const end = bar + 1 < bars.length ? bars[bar + 1] : bars[bar] + barLength(grid, bar);
   let k = slot + 1;
-  while (k < at.length && at[k] <= at[slot]) k++; // slots of an irregular bar past its end
-  const next = k < at.length ? at[k] : end;
-  if (next > at[slot] && next - t <= AHEAD * (next - at[slot])) {
-    if (k < at.length) return { bar, slot: k };
-    if (bar + 1 < bars.length) return { bar: bar + 1, slot: 0 };
+  while (k < at.length && at[k] <= at[slot]) k++;
+  return { bar, slot, start: at[slot], end: k < at.length ? at[k] : end, next: k < at.length ? { bar, slot: k } : bar + 1 < bars.length ? { bar: bar + 1, slot: 0 } : null };
+}
+
+// The bar of time t and its beat (the slot a chord may start on, the slash
+// the chart writes for it): {bar, slot}, bar -1 before the first. A time
+// less than AHEAD of a beat before it is on that beat.
+export function beatOf(grid, t, ahead = AHEAD) {
+  const bars = grid.bars;
+  if (!bars.length) return { bar: -1, slot: 0 };
+  const s = slotAt(grid, t);
+  if (s.bar < 0) {
+    const first = slotTimes(grid, 0);
+    const len = (first.length > 1 ? first[1] : bars[0] + barLength(grid, 0)) - first[0];
+    return bars[0] - t <= ahead * len ? { bar: 0, slot: 0 } : { bar: -1, slot: 0 };
   }
-  return { bar, slot };
+  if (s.next && s.end > s.start && s.end - t <= ahead * (s.end - s.start)) return s.next;
+  return { bar: s.bar, slot: s.slot };
+}
+
+// 3.10.0 wrote a word on the beat it was in unless it came in the last
+// fifth of it: a word placed by hand from the half of a beat on, there then,
+// is now on the next beat. Those words back just before the half of their
+// beat, where 3.10.0 wrote them (when a song is opened); the lyrics, the
+// same when none moves.
+export function keepHandBeats(lyrics, grid) {
+  if (!lyrics || !lyrics.hand.size || !grid || !grid.bars.length) return lyrics;
+  let times = null;
+  for (const i of lyrics.hand) {
+    const t = lyrics.times[i];
+    if (!Number.isFinite(t)) continue;
+    const was = beatOf(grid, t, AHEAD_310);
+    const now = beatOf(grid, t);
+    if (was.bar === now.bar && was.slot === now.slot) continue;
+    const s = slotAt(grid, t);
+    if (s.bar < 0 || s.bar !== was.bar || s.slot !== was.slot) continue;
+    times = times || Float64Array.from(lyrics.times);
+    times[i] = s.start + (1 - AHEAD - 0.05) * (s.end - s.start);
+  }
+  if (!times) return lyrics;
+  for (let i = 1; i < times.length; i++) if (Number.isFinite(times[i]) && Number.isFinite(times[i - 1]) && times[i] < times[i - 1]) times[i] = times[i - 1];
+  return withTimes(lyrics, times, lyrics.hand);
 }
 
 // The words of the lyrics under the beats they start on, for the chord chart
@@ -347,19 +380,19 @@ export function voiceOnsets(voice, least = 1.5) {
   return voice.onsets;
 }
 
-// The last time still written on slot g (beatOf(): a time a little before a
-// slot is on it).
+// The last time still written on slot g (beatOf(): from AHEAD before a slot,
+// a time is on it).
 const slotLast = (slots, g) => slots.start[g] + (1 - AHEAD) * (slots.end[g] - slots.start[g]) - 0.01;
 
 // The time of a word put on slot g after the word before it (at prev): where
-// the voice starts a sound in the first two thirds of the slot, else the
-// slot's start; sharing the slot with the word before it, halfway from that
-// one to the slot's last time.
+// the voice starts a sound in the slot (before the part of it written on the
+// next one), else the slot's start; sharing the slot with the word before
+// it, halfway from that one to the slot's last time.
 function placeOn(slots, g, prev, onsets) {
   const a = slots.start[g];
   const b = slots.end[g];
   const lo = Math.max(a - 0.05, prev + 0.05);
-  const hi = a + (2 / 3) * (b - a);
+  const hi = a + (1 - AHEAD - 0.05) * (b - a);
   for (const t of onsets) {
     if (t < lo) continue;
     if (t > hi) break;
