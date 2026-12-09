@@ -13,7 +13,7 @@
  */
 "use strict";
 
-const CACHE = "euteria-app-v71";
+const CACHE = "euteria-app-v72";
 const NETWORK_WAIT_MS = 4000;
 const SHELL = [
   "./",
@@ -30,6 +30,7 @@ const SHELL = [
   "app/recording.js",
   "app/history.js",
   "app/lyrics-panel.js",
+  "app/lyrics-sheet.js",
   "app/ribbon.js",
   "app/sectionmenu.js",
   "app/separate.js",

@@ -704,6 +704,69 @@ export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu =
   return { time, moved };
 }
 
+// Where the voice comes in again after a pause (3.10.0): a stretch of 0.25 s
+// or more at least `quiet` dB under the note that follows (the loudest of its
+// first half second, a sung one), down to `deep` dB under it somewhere; it
+// comes in where its last rise to that note starts, from `soft` dB under it
+// at most (a soft start, the W of "where", counts). The level is act's
+// (activity(): every HOP s), so a
+// pause filled with reverb, a breath or the bleed of the other instruments
+// still counts, the track's own silence not needed. -> times (s), in order.
+export function voiceEntries(act, { quiet = 15, deep = 25, soft = 30, rest = 0.25, ahead = 0.5 } = {}) {
+  const db = act.db;
+  const n = db.length;
+  const hop = act.hop;
+  const R = Math.round(rest / hop);
+  const A = Math.max(1, Math.round(ahead / hop));
+  const out = [];
+  for (let k = 1; k < n; k++) {
+    let peak = -Infinity;
+    for (let j = k; j < Math.min(n, k + A); j++) if (db[j] > peak) peak = db[j];
+    if (peak <= act.line || db[k] < peak - quiet || db[k - 1] >= peak - quiet) continue;
+    let a = k - 1;
+    let low = Infinity;
+    while (a >= 0 && db[a] < peak - quiet) {
+      if (db[a] < low) low = db[a];
+      a--;
+    }
+    if (k - 1 - a < R || low > peak - deep) continue;
+    let e = k;
+    while (e - 1 > a && db[e - 1] >= peak - soft && db[e - 1] <= db[e] + 0.5) e--;
+    out.push(e * hop);
+  }
+  return out;
+}
+
+// The first word of a line placed before the voice comes in again (3.10.0):
+// Whisper hears it in the note held at the end of the line before, the voice
+// still sounding, and the pause that follows is sung by nobody. It goes where
+// the voice comes in (entries: voiceEntries()), the last time before the
+// second word of its line (a line of one word: the first time after the line
+// before), from 0.3 s after the word before; a word kept where it is
+// (keep[q]: set by hand) stays. time: by word (in order), changed here;
+// lineOf: the line of each word. -> Uint8Array, 1 for the words moved.
+export function lineEntries(time, lineOf, entries, { after = 0.3, before = 0.1, early = 0.1, keep = null } = {}) {
+  const moved = new Uint8Array(time.length);
+  for (let q = 1; q < time.length; q++) {
+    if (lineOf[q] === lineOf[q - 1] || (keep && keep[q])) continue;
+    const two = q + 1 < time.length && lineOf[q + 1] === lineOf[q];
+    const to = q + 1 < time.length ? time[q + 1] - before : Infinity;
+    const from = time[q - 1] + after;
+    let pick = NaN;
+    for (const e of entries) {
+      if (e <= from) continue;
+      if (e > to) break;
+      pick = e;
+      if (!two) break;
+    }
+    if (Number.isFinite(pick) && time[q] < pick - early) {
+      time[q] = pick;
+      moved[q] = 1;
+    }
+  }
+  return moved;
+}
+
 // Whether the lyrics are Italian or English, by their short words.
 export function guessLanguage(text) {
   const words = String(text || "").toLowerCase().split(/[^\p{L}']+/u);

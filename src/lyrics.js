@@ -1,26 +1,28 @@
-// The lyrics of a song (3.9.0, the Lyrics tab: app/lyrics-panel.js): the
-// text pasted (a line per line sung, a blank line between verses) and where
-// each of its words starts in the recording, found by Whisper (alignLyrics(),
-// src/lyrics-align.js, src/whisper-engine.js) and corrected by hand; saved in
-// the project (manifest.music.lyrics), shared with the analysis of the song
+// The lyrics of a song (3.9.0, the Lyrics tab: app/lyrics-panel.js; 3.10.0,
+// the Lyrics card: app/lyrics-sheet.js): the text pasted (a line per line
+// sung, a blank line between verses) and where each of its words starts in
+// the recording, found by Whisper (alignLyrics(), src/lyrics-align.js,
+// src/whisper-engine.js) and corrected by hand; saved in the project
+// (manifest.music.lyrics), shared with the analysis of the song
 // (src/shared.js, the community) and written under the slashes of the chord
 // chart (chartWords(), src/musicxml.js).
 //
 // The lyrics are a value, never changed once made (each change makes
-// another, kept by undo and redo): {text, lines, words, spans, times, fixed,
+// another, kept by undo and redo): {text, lines, words, spans, times, hand,
 // language}. lines: those of the text (parseLyrics()); words: [{line, k,
 // text, key}], every word of every line in order (key "": punctuation alone,
 // never placed on its own: it takes the time of the word after it); spans:
 // the first and last word of each line; times: where each word starts (s,
-// NaN where it has none yet); fixed: the lines set by hand (a tap while
-// playing, the arrows), which Realign keeps where they are; language: the one
+// NaN where it has none yet); hand: the words placed by hand (moved in the
+// card, 3.10.0), which Realign keeps where they are; language: the one
 // Whisper hears them in ("": found from the words).
 //
 // manifest.music.lyrics: {version: 1, text, times (s, three decimals, null
-// where none; there once a word has one), fixed (the lines set by hand),
-// language (when chosen)}.
+// where none; there once a word has one), hand (the words placed by hand),
+// language (when chosen)}. 3.9.0 wrote fixed (the lines set by hand): read
+// as their words.
 
-import { parseLyrics, wordKey, alignWords, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks } from "./lyrics-align.js";
+import { parseLyrics, wordKey, alignWords, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks, voiceEntries, lineEntries } from "./lyrics-align.js";
 import { barAt, barLength, slotTimes, barSlotCount } from "./grid.js";
 import { sectionTitles } from "./sections.js";
 
@@ -31,14 +33,15 @@ const r3 = (t) => Math.round(t * 1000) / 1000;
 const r4 = (t) => Math.round(t * 10000) / 10000;
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
-function value(text, lines, words, spans, times, fixed, language) {
-  return Object.freeze({ text, lines, words, spans, times, fixed, language });
+function value(text, lines, words, spans, times, hand, language) {
+  return Object.freeze({ text, lines, words, spans, times, hand, language });
 }
 
 // The lyrics of a text, or null (no line in it). times: by word (s; null
-// or NaN: none), taken only with one for each word; fixed: the lines set by
-// hand; language: "" (found from the words) or a code of LYRICS_LANGUAGES.
-export function makeLyrics(text, { times = null, fixed = null, language = "" } = {}) {
+// or NaN: none), taken only with one for each word; hand: the words placed
+// by hand; fixed: the lines set by hand (3.9.0), their words placed by hand;
+// language: "" (found from the words) or a code of LYRICS_LANGUAGES.
+export function makeLyrics(text, { times = null, hand = null, fixed = null, language = "" } = {}) {
   text = String(text == null ? "" : text);
   const lines = parseLyrics(text);
   if (!lines.length) return null;
@@ -55,14 +58,19 @@ export function makeLyrics(text, { times = null, fixed = null, language = "" } =
       if (v !== null && v !== undefined && v !== "" && Number.isFinite(+v)) t[i] = Math.max(0, +v);
     }
   }
-  const f = new Set([...(fixed || [])].map(Number).filter((l) => Number.isInteger(l) && l >= 0 && l < lines.length));
-  return value(text, lines, words, spans, t, f, LYRICS_LANGUAGES.includes(language) ? language : "");
+  const h = new Set([...(hand || [])].map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < words.length));
+  for (const l of fixed || []) {
+    if (!Number.isInteger(+l) || +l < 0 || +l >= lines.length) continue;
+    const [lo, hi] = spans[+l];
+    for (let i = lo; i <= hi; i++) h.add(i);
+  }
+  return value(text, lines, words, spans, t, h, LYRICS_LANGUAGES.includes(language) ? language : "");
 }
 
-// The same lyrics with other times (and lines set by hand).
-export const withTimes = (lyrics, times, fixed = lyrics.fixed) => value(lyrics.text, lyrics.lines, lyrics.words, lyrics.spans, times, fixed, lyrics.language);
-export const withLanguage = (lyrics, language) => value(lyrics.text, lyrics.lines, lyrics.words, lyrics.spans, lyrics.times, lyrics.fixed, LYRICS_LANGUAGES.includes(language) ? language : "");
-export const withFixed = (lyrics, fixed) => withTimes(lyrics, lyrics.times, fixed);
+// The same lyrics with other times (and words placed by hand).
+export const withTimes = (lyrics, times, hand = lyrics.hand) => value(lyrics.text, lyrics.lines, lyrics.words, lyrics.spans, times, hand, lyrics.language);
+export const withLanguage = (lyrics, language) => value(lyrics.text, lyrics.lines, lyrics.words, lyrics.spans, lyrics.times, lyrics.hand, LYRICS_LANGUAGES.includes(language) ? language : "");
+export const withHand = (lyrics, hand) => withTimes(lyrics, lyrics.times, hand);
 
 // How many words have a time.
 export function placedCount(lyrics) {
@@ -79,7 +87,7 @@ export function lyricsFields(lyrics) {
   if (!lyrics) return null;
   const out = { version: LYRICS_VERSION, text: lyrics.text };
   if (placedCount(lyrics)) out.times = Array.from(lyrics.times, (t) => (Number.isFinite(t) ? r3(t) : null));
-  if (lyrics.fixed.size) out.fixed = [...lyrics.fixed].sort((a, b) => a - b);
+  if (lyrics.hand.size) out.hand = [...lyrics.hand].sort((a, b) => a - b);
   if (lyrics.language) out.language = lyrics.language;
   return out;
 }
@@ -88,20 +96,20 @@ export function lyricsFields(lyrics) {
 // without any.
 export function lyricsFrom(v) {
   if (!v || typeof v !== "object" || typeof v.text !== "string") return null;
-  return makeLyrics(v.text, { times: Array.isArray(v.times) ? v.times : null, fixed: Array.isArray(v.fixed) ? v.fixed : null, language: typeof v.language === "string" ? v.language : "" });
+  return makeLyrics(v.text, { times: Array.isArray(v.times) ? v.times : null, hand: Array.isArray(v.hand) ? v.hand : null, fixed: Array.isArray(v.fixed) ? v.fixed : null, language: typeof v.language === "string" ? v.language : "" });
 }
 export const readLyrics = (manifest) => lyricsFrom(manifest && manifest.music && manifest.music.lyrics);
 
 export function sameLyrics(a, b) {
   if (a === b) return true;
   if (!a || !b) return false;
-  if (a.text !== b.text || a.language !== b.language || a.times.length !== b.times.length || a.fixed.size !== b.fixed.size) return false;
+  if (a.text !== b.text || a.language !== b.language || a.times.length !== b.times.length || a.hand.size !== b.hand.size) return false;
   for (let i = 0; i < a.times.length; i++) {
     const x = a.times[i];
     const y = b.times[i];
     if (x !== y && !(Number.isNaN(x) && Number.isNaN(y))) return false;
   }
-  for (const l of a.fixed) if (!b.fixed.has(l)) return false;
+  for (const i of a.hand) if (!b.hand.has(i)) return false;
   return true;
 }
 
@@ -122,7 +130,7 @@ function punctuation(words, times) {
 // replaces (spread over those when their number differs); a word added
 // between two kept, a time after the one before it (its letters' length on
 // at most, before the next), one added before the first or after the last
-// none yet; a line of the same words as one set by hand stays set.
+// none yet; a word placed by hand and still there stays so.
 export function retext(lyrics, text) {
   const next = makeLyrics(text, { language: lyrics ? lyrics.language : "" });
   if (!next || !lyrics) return next;
@@ -154,7 +162,15 @@ export function retext(lyrics, text) {
     const go = ib - ia - 1;
     if (gn <= 0) continue;
     if (go > 0) {
-      for (let q = 0; q < gn; q++) times[ja + 1 + q] = lyrics.times[ia + 1 + Math.floor((q * go) / gn)];
+      // Written again: each new word on the time of an old one (placed by
+      // hand, the first on it as it was).
+      let src = -1;
+      for (let q = 0; q < gn; q++) {
+        const i = ia + 1 + Math.floor((q * go) / gn);
+        times[ja + 1 + q] = lyrics.times[i];
+        if (i !== src && lyrics.hand.has(i)) from[ja + 1 + q] = i;
+        src = i;
+      }
       continue;
     }
     const before = ja >= 0 ? times[ja] : NaN;
@@ -173,16 +189,9 @@ export function retext(lyrics, text) {
     if (times[j] < last) times[j] = last;
     last = times[j];
   }
-  const fixed = new Set();
-  next.spans.forEach(([lo, hi], l) => {
-    const olds = [];
-    for (let j = lo; j <= hi; j++) olds.push(from[j]);
-    if (olds.some((x) => x < 0)) return;
-    const was = a[olds[0]].line;
-    const [plo, phi] = lyrics.spans[was];
-    if (lyrics.fixed.has(was) && olds.every((x) => a[x].line === was) && phi - plo === hi - lo) fixed.add(l);
-  });
-  return withTimes(next, punctuation(b, times), fixed);
+  const hand = new Set();
+  for (let j = 0; j < m; j++) if (from[j] >= 0 && lyrics.hand.has(from[j])) hand.add(j);
+  return withTimes(next, punctuation(b, times), hand);
 }
 
 // The first word of line l with a key and a time (-1 none).
@@ -207,141 +216,6 @@ export function wordAt(lyrics, t, ahead = 0.08) {
     else break;
   }
   return word;
-}
-
-// ----- beats ----------------------------------------------------------------------
-
-// Where time t falls among the beats of the grid: the index of the beat at
-// or before it and how far on to the next (before the first and after the
-// last, beats as long as the one next to them); null with fewer than two.
-export function beatPosition(grid, t) {
-  const b = grid && grid.beats;
-  if (!b || b.length < 2) return null;
-  const last = b.length - 1;
-  if (t < b[0]) return (t - b[0]) / (b[1] - b[0]);
-  if (t >= b[last]) return last + (t - b[last]) / (b[last] - b[last - 1]);
-  let lo = 0;
-  let hi = last;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (b[mid] <= t) lo = mid;
-    else hi = mid;
-  }
-  return lo + (t - b[lo]) / Math.max(1e-9, b[lo + 1] - b[lo]);
-}
-
-export function beatTime(grid, p) {
-  const b = grid.beats;
-  const last = b.length - 1;
-  if (p < 0) return b[0] + p * (b[1] - b[0]);
-  if (p >= last) return b[last] + (p - last) * (b[last] - b[last - 1]);
-  const i = Math.floor(p);
-  return b[i] + (p - i) * (b[i + 1] - b[i]);
-}
-
-const NO_BEAT = 0.25; // s: the step of the arrows in a song without beats
-
-// The times of words lo..hi moved by `beats` beats of the grid (a quarter of
-// a second without beats), kept between the words around them; the lines
-// they are in, set by hand. null: they do not move (the words around stop
-// them, or they have no time).
-export function moveWords(lyrics, lo, hi, beats, grid) {
-  const times = Float64Array.from(lyrics.times);
-  let before = 0;
-  for (let i = lo - 1; i >= 0; i--) {
-    if (Number.isFinite(times[i])) {
-      before = times[i];
-      break;
-    }
-  }
-  let after = Infinity;
-  for (let i = hi + 1; i < times.length; i++) {
-    if (Number.isFinite(times[i])) {
-      after = times[i];
-      break;
-    }
-  }
-  let changed = false;
-  for (let i = lo; i <= hi; i++) {
-    const t = times[i];
-    if (!Number.isFinite(t)) continue;
-    const p = beatPosition(grid, t);
-    const u = Math.min(after, Math.max(before, p === null ? t + beats * NO_BEAT : beatTime(grid, p + beats)));
-    if (Math.abs(u - t) > 1e-6) changed = true;
-    times[i] = u;
-  }
-  if (!changed) return null;
-  const fixed = new Set(lyrics.fixed);
-  for (let i = lo; i <= hi; i++) fixed.add(lyrics.words[i].line);
-  return withTimes(lyrics, punctuation(lyrics.words, times), fixed);
-}
-
-// Line l starting at time t, set by hand: its words moved with it, those
-// without a time yet spread after the ones before them (by their letters),
-// all of them kept between the lines around it. null: no change.
-export function setLineStart(lyrics, l, t) {
-  const [lo, hi] = lyrics.spans[l];
-  const words = lyrics.words;
-  const times = Float64Array.from(lyrics.times);
-  const keyed = [];
-  for (let i = lo; i <= hi; i++) if (words[i].key) keyed.push(i);
-  if (!keyed.length) return null;
-  let before = 0;
-  for (let i = lo - 1; i >= 0; i--) {
-    if (Number.isFinite(times[i])) {
-      before = times[i];
-      break;
-    }
-  }
-  let after = Infinity;
-  for (let i = hi + 1; i < times.length; i++) {
-    if (Number.isFinite(times[i])) {
-      after = times[i];
-      break;
-    }
-  }
-  t = Math.min(after, Math.max(before, t));
-  const start = lineStart(lyrics, l);
-  const u = keyed.map((i) => (Number.isFinite(start) && Number.isFinite(times[i]) ? times[i] + t - start : NaN));
-  let last = -1;
-  for (let q = 0; q < u.length; q++) {
-    if (!Number.isFinite(u[q])) continue;
-    for (let r = last + 1; r < q; r++) u[r] = last < 0 ? t : u[last] + ((u[q] - u[last]) * (r - last)) / (q - last);
-    last = q;
-  }
-  if (last < 0) {
-    u[0] = t;
-    last = 0;
-  }
-  for (let r = last + 1; r < u.length; r++) u[r] = u[r - 1] + wordSpan(words[keyed[r - 1]].key);
-  let floor = before;
-  keyed.forEach((i, q) => {
-    times[i] = Math.min(after, Math.max(floor, u[q]));
-    floor = times[i];
-  });
-  const fixed = new Set(lyrics.fixed);
-  fixed.add(l);
-  const out = withTimes(lyrics, punctuation(words, times), fixed);
-  return sameLyrics(out, lyrics) ? null : out;
-}
-
-// The attack of the voice a tap at time t most likely meant: the hand comes
-// a little after what it hears (0.15 s, give or take 0.2), from 0.6 s
-// before to 0.15 s after (attacks: voiceAttacks()); without one, 0.15 s
-// before the tap.
-export function tapTime(t, attacks, { before = 0.6, after = 0.15, mu = 0.15, sigma = 0.2, least = 1.5 } = {}) {
-  let best = Math.max(0, t - mu);
-  if (!attacks || !attacks.times.length) return best;
-  let top = 0;
-  for (let q = 0; q < attacks.times.length; q++) {
-    const a = attacks.times[q];
-    if (a < t - before) continue;
-    if (a > t + after) break;
-    if (attacks.strength[q] < least) continue;
-    const s = attacks.strength[q] * Math.exp(-0.5 * ((t - a - mu) / sigma) ** 2);
-    if (s > top) [top, best] = [s, a];
-  }
-  return best;
 }
 
 // ----- the chart and the sections ---------------------------------------------------
@@ -413,6 +287,200 @@ export function lineParts(lyrics, grid) {
     lyrics.lines.length
   );
   return { parts, titles: sectionTitles(sections) };
+}
+
+// ----- words moved by hand (the card, 3.10.0) -------------------------------------------
+
+// Every slot of the song (the beats a chord may start on, where the chart
+// writes the words): {count, bar, slot, start, end (s: where the next one
+// starts, or the bar ends), first (bar -> the index of its first slot)}.
+export function slotsOf(grid) {
+  const n = grid.bars.length;
+  const first = new Int32Array(n + 1);
+  const bar = [];
+  const slot = [];
+  const start = [];
+  const end = [];
+  for (let i = 0; i < n; i++) {
+    first[i] = bar.length;
+    const at = slotTimes(grid, i);
+    const close = i + 1 < n ? grid.bars[i + 1] : grid.bars[i] + barLength(grid, i);
+    for (let k = 0; k < at.length; k++) {
+      let e = close;
+      for (let j = k + 1; j < at.length; j++) {
+        if (at[j] > at[k]) {
+          e = Math.min(at[j], close);
+          break;
+        }
+      }
+      bar.push(i);
+      slot.push(k);
+      start.push(at[k]);
+      end.push(Math.max(at[k], e));
+    }
+  }
+  first[n] = bar.length;
+  return { count: bar.length, bar, slot, start, end, first };
+}
+
+// The slot a time is written on in the chart (beatOf()), as its index in
+// slots (before the first bar: the first).
+export function slotIndexAt(grid, slots, t) {
+  const { bar, slot } = beatOf(grid, t);
+  if (bar < 0 || !slots.count) return 0;
+  return Math.min(slots.count - 1, slots.first[bar] + slot);
+}
+
+// Where the voice starts a sound: where it comes in again after a pause
+// (voiceEntries()) and its attacks (strength `least` at least), in order;
+// kept with the voice.
+export function voiceOnsets(voice, least = 1.5) {
+  if (!voice) return new Float64Array(0);
+  if (!voice.onsets) {
+    const list = voice.entries || (voice.entries = voiceEntries(voice.act));
+    const all = [...list];
+    voice.attacks.times.forEach((t, q) => {
+      if (voice.attacks.strength[q] >= least) all.push(t);
+    });
+    voice.onsets = Float64Array.from(all).sort();
+  }
+  return voice.onsets;
+}
+
+// The last time still written on slot g (beatOf(): a time a little before a
+// slot is on it).
+const slotLast = (slots, g) => slots.start[g] + (1 - AHEAD) * (slots.end[g] - slots.start[g]) - 0.01;
+
+// The time of a word put on slot g after the word before it (at prev): where
+// the voice starts a sound in the first two thirds of the slot, else the
+// slot's start; sharing the slot with the word before it, halfway from that
+// one to the slot's last time.
+function placeOn(slots, g, prev, onsets) {
+  const a = slots.start[g];
+  const b = slots.end[g];
+  const lo = Math.max(a - 0.05, prev + 0.05);
+  const hi = a + (2 / 3) * (b - a);
+  for (const t of onsets) {
+    if (t < lo) continue;
+    if (t > hi) break;
+    return t;
+  }
+  return prev < a ? a : after(prev, slotLast(slots, g));
+}
+
+// A time after `prev` and before `last` (halfway), or just after prev.
+const after = (prev, last) => (last > prev + 0.01 ? prev + (last - prev) / 2 : prev + 0.005);
+
+// Words lo..hi moved by `delta` slots of the chart (dragged: the slot dropped
+// on less the one of the word grabbed), and those in the way pushed on. The
+// words already on the slot they land on stay there, with them (moving later,
+// after them; earlier, before them); those they pass over are pushed: moving
+// later, each word after them a slot after the one before it where it was so
+// before (on its slot where it shared it), as far as needed; moving earlier,
+// those before them, the same way; never past the song's first or last slot
+// (the move cut short there). Each word moved goes where the voice starts a
+// sound in its slot (onsets: voiceOnsets()), else at the slot's start (after
+// the words already there); the words moved (pushed too) placed by hand. A
+// word without a time is on the slot of the word before it. null: nothing
+// moves.
+export function shiftWords(lyrics, lo, hi, delta, grid, onsets = []) {
+  if (!lyrics || !grid || lo > hi || !delta) return null;
+  const slots = slotsOf(grid);
+  if (!slots.count) return null;
+  const words = lyrics.words;
+  const n = words.length;
+  const g = new Int32Array(n);
+  let last = 0;
+  for (let i = 0; i < n; i++) {
+    const t = lyrics.times[i];
+    if (Number.isFinite(t)) last = slotIndexAt(grid, slots, t);
+    g[i] = last;
+  }
+  const plan = (d) => {
+    const want = Int32Array.from(g);
+    for (let i = lo; i <= hi; i++) want[i] = g[i] + d;
+    for (let j = hi + 1; j < n; j++) {
+      // The first word after them: on the slot they land on, it stays there.
+      if (j === hi + 1 && g[j] >= want[hi]) break;
+      const need = want[j - 1] + (g[j] > g[j - 1] ? 1 : 0);
+      if (g[j] >= need) break;
+      want[j] = need;
+    }
+    for (let j = lo - 1; j >= 0; j--) {
+      if (j === lo - 1 && g[j] <= want[lo]) break;
+      const need = want[j + 1] - (g[j + 1] > g[j] ? 1 : 0);
+      if (g[j] <= need) break;
+      want[j] = need;
+    }
+    return want;
+  };
+  let d = delta;
+  let want = plan(d);
+  for (let tries = 0; tries < 8 && d; tries++) {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const w of want) {
+      if (w < min) min = w;
+      if (w > max) max = w;
+    }
+    if (min >= 0 && max < slots.count) break;
+    d += min < 0 ? -min : slots.count - 1 - max;
+    if (Math.sign(d) !== Math.sign(delta)) d = 0;
+    want = plan(d);
+  }
+  if (!d) return null;
+  const times = Float64Array.from(lyrics.times);
+  const hand = new Set(lyrics.hand);
+  let moved = false;
+  for (let i = 0; i < n; i++) {
+    if (want[i] === g[i] || want[i] < 0 || want[i] >= slots.count) continue;
+    const prev = i > 0 && Number.isFinite(times[i - 1]) ? times[i - 1] : -Infinity;
+    times[i] = placeOn(slots, want[i], prev, onsets);
+    if (words[i].key) hand.add(i);
+    moved = true;
+  }
+  if (!moved) return null;
+  // In order; a word that came to the time of the one before it, on the
+  // same slot, after it (halfway to the slot's last time).
+  for (let i = 1; i < n; i++) {
+    if (!Number.isFinite(times[i]) || !Number.isFinite(times[i - 1]) || times[i] > times[i - 1] + 0.005) continue;
+    const at = slotIndexAt(grid, slots, times[i - 1]);
+    times[i] = slotIndexAt(grid, slots, times[i]) === at ? after(times[i - 1], slotLast(slots, at)) : times[i - 1];
+  }
+  return withTimes(lyrics, punctuation(words, times), hand);
+}
+
+// The words of the lines as text (parts: the words of each line, "" where
+// one is taken away): a line a line, a blank line between verses, the lines
+// emptied left out.
+function linesText(lines, parts) {
+  const out = [];
+  let stanza = null;
+  lines.forEach((line, l) => {
+    const text = parts[l].filter(Boolean).join(" ");
+    if (!text) return;
+    if (out.length && line.stanza !== stanza) out.push("");
+    stanza = line.stanza;
+    out.push(text);
+  });
+  return out.join("\n");
+}
+
+// The lyrics with word i written `text` (more words: the word split, those
+// after it on its time; none: taken away), the times of the others kept
+// (retext()). null: no word left.
+export function rewriteWord(lyrics, i, text) {
+  const parts = lyrics.lines.map((line) => line.words.map((w) => w.text));
+  const w = lyrics.words[i];
+  parts[w.line][w.k] = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  return retext(lyrics, linesText(lyrics.lines, parts));
+}
+
+// The lyrics without words lo..hi. null: no word left.
+export function dropWords(lyrics, lo, hi) {
+  const parts = lyrics.lines.map((line) => line.words.map((w) => w.text));
+  for (let i = lo; i <= hi; i++) parts[lyrics.words[i].line][lyrics.words[i].k] = "";
+  return retext(lyrics, linesText(lyrics.lines, parts));
 }
 
 // ----- shared with the analysis -------------------------------------------------------
@@ -509,7 +577,7 @@ const stopped = () => {
 // The words of the lyrics placed on the voice (src/lyrics-align.js): engine
 // {recognize, force} (src/whisper-engine.js), voice (voiceOf()), duration
 // of the song (s), language (a code; "" from the words); fixed: the times to
-// keep (by word, NaN where free: the lines set by hand, for Realign), the
+// keep (by word, NaN where free: the words placed by hand, for Realign), the
 // others placed in order around them; heard: pass 1 as a run before left it
 // on the same voice in the same language ({heard, windows}), not heard
 // again; refine: pass 2; onStep({pass, k, of, from, to}) before each window
@@ -555,7 +623,7 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
   const heardKeyed = heard.map((h) => ({ ...h, key: wordKey(h.text) })).filter((h) => h.key);
   const { anchors, weak, pairs } = alignWords(keys, heardKeyed.map((h) => h.key));
 
-  // Realign: the words of the lines set by hand where the hand put them (as
+  // Realign: the words placed by hand where the hand put them (as
   // if heard there), the words heard out of order with them not trusted.
   const hold = keyed.map((i) => (fixed && Number.isFinite(fixed[i]) ? fixed[i] : NaN));
   const held = hold.some(Number.isFinite);
@@ -592,7 +660,7 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
 
   // Pass 2: Whisper reads the lyrics over the voice, whole lines, a comma
   // where each ends, the word before the window read first; the windows of
-  // lines set by hand only, not read.
+  // words placed by hand only, not read.
   let read = null; // by word with a key; NaN where not read
   let unsure = null;
   let windows2 = [];
@@ -658,12 +726,17 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
     }
     keep = Uint8Array.from(hold, (t) => (Number.isFinite(t) ? 1 : 0));
   }
-  const onVoice = snapToAttacks(keptTime, attacks, { keep });
+  // The first word of a line placed before the voice comes in again after
+  // a pause (in the note held at the end of the line before): where it
+  // comes in (3.10.0), not moved to an attack after.
+  const entered = lineEntries(keptTime, lineOf, voice.entries || (voice.entries = voiceEntries(act)), { keep });
+  const stay = Uint8Array.from(keptTime, (_, q) => ((keep && keep[q]) || entered[q] ? 1 : 0));
+  const onVoice = snapToAttacks(keptTime, attacks, { keep: stay });
   const final = Float64Array.from(p1);
   const how = new Array(words.length).fill("");
   keyed.forEach((i, q) => {
     final[i] = keep && keep[q] ? hold[q] : onVoice.time[q];
-    how[i] = keep && keep[q] ? "hand" : kept.from[q] + (onVoice.moved[q] ? "+attack" : "");
+    how[i] = keep && keep[q] ? "hand" : kept.from[q] + (entered[q] ? "+entry" : onVoice.moved[q] ? "+attack" : "");
   });
   // Punctuation alone: with the word after it.
   for (const arr of [p1, p2, final]) if (arr) punctuation(words, arr);

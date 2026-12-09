@@ -43,6 +43,7 @@ import { sortable } from "./sortable.js";
 import { tr, trn, lang, setLang, onLangChange, translatePage, LANGUAGES } from "../src/i18n.js";
 import { readLyrics, lyricsFields, lyricsFrom, sameLyrics, chartWords, pasteLyrics, placedCount } from "../src/lyrics.js";
 import { LyricsPanel } from "./lyrics-panel.js";
+import { LyricsSheet } from "./lyrics-sheet.js";
 
 const $ = (id) => document.getElementById(id);
 const phone = document.documentElement.dataset.layout === "phone";
@@ -91,6 +92,8 @@ function renderShortcuts() {
     [`${mod}Z`, tr("Undo")],
     [MAC ? "⇧⌘Z" : "Ctrl+Y", tr("Redo")],
     ["Esc", tr("Lets go of what is selected")],
+    [MAC ? "⌥← →" : "Alt+← →", tr("The words selected in Lyrics: a beat back or forward")],
+    [tr("Backspace"), tr("Takes away the words selected in Lyrics")],
   ];
   const mouse = [
     [tr("Click, drag"), tr("On the waveforms: the playhead there")],
@@ -103,6 +106,7 @@ function renderShortcuts() {
     [tr("Sections"), tr("Click: a section (or a bar); again on the bars selected: their name")],
     [tr("Notes"), tr("Click a bar or a note, or drag along bars, and write. After a section: a click on its bars, the note of the section; again, the note of one bar")],
     [tr("Resting on a lane"), tr("The notes, the chords and the sections, whole")],
+    [tr("Lyrics"), tr("Click a word: the song from its bar. Drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again")],
   ];
   const fill = (dl, rows) => {
     dl.textContent = "";
@@ -3071,13 +3075,27 @@ const renderChartLyrics = () => {
 
 // ----- the lyrics (3.9.0) -----------------------------------------------------------------
 //
-// The Lyrics tab (app/lyrics-panel.js): the words of the song lit as it
-// plays; on a computer, pasted, aligned on the Vocals track by Whisper and
-// corrected by hand. Each change is a step to undo and a change to save,
-// kept in this browser until it is saved in the project (music.lyrics,
-// src/lyrics.js). The phone shows the tab only for a song with lyrics.
+// The Lyrics card under the tracks (3.10.0, app/lyrics-sheet.js): the words
+// of the song on its bars, under the chords, the bar playing lit; on a
+// computer corrected there by hand. The Lyrics tab (app/lyrics-panel.js, a
+// computer only): the words pasted (their box in the card) and aligned on
+// the Vocals track by Whisper. Each change is a step to undo and a change to
+// save, kept in this browser until it is saved in the project
+// (music.lyrics, src/lyrics.js). The phone shows the card for a song with
+// lyrics, to read.
 
 let lyricsPanel = null;
+let lyricsSheet = null;
+
+// What the chords look like now (the card draws them again when it changes):
+// the names of the song's chords in its key, and the notation.
+let chordLook = null;
+const chordKey = () => {
+  const names = app.timeline.chordNames;
+  const notation = getNotation();
+  if (!chordLook || chordLook.names !== names || chordLook.notation !== notation) chordLook = { names, notation };
+  return chordLook;
+};
 
 // The song's lyrics now (null: none), a step.
 function setLyrics(lyrics) {
@@ -3091,21 +3109,42 @@ function setLyrics(lyrics) {
 function renderLyrics() {
   renderChartLyrics();
   if (lyricsPanel) lyricsPanel.render();
+  if (lyricsSheet) lyricsSheet.render();
   scheduleUi();
 }
 
 function wireLyrics() {
-  lyricsPanel = new LyricsPanel({
+  const lyricsOpen = () => !!ribbon && ribbon.current === "lyrics";
+  if (!phone) {
+    lyricsPanel = new LyricsPanel({
+      player,
+      lyrics: () => app.lyrics,
+      set: setLyrics,
+      open: lyricsOpen,
+      busy: scheduleUi,
+      shown: () => lyricsSheet && lyricsSheet.render(),
+    });
+  }
+  lyricsSheet = new LyricsSheet({
     phone,
     player,
     grid: () => app.grid,
     lyrics: () => app.lyrics,
     set: setLyrics,
     seek: (t) => {
-      if (player.song && !player.recording) player.seek(t);
+      if (player.song && !player.recording) {
+        player.seek(t);
+        scheduleUi();
+      }
     },
-    open: () => !!ribbon && ribbon.current === "lyrics",
-    busy: scheduleUi,
+    chord: (bar, k) => app.timeline.chordShown(bar, k),
+    chordKey,
+    voice: () => (lyricsPanel ? lyricsPanel.voice() : Promise.resolve(null)),
+    // A computer: with lyrics, or the tab open, or the words being written;
+    // the phone: with lyrics.
+    shown: () => !!player.song && (!!app.lyrics || (!phone && (lyricsOpen() || (!!lyricsPanel && lyricsPanel.editing)))),
+    boxOpen: () => !!lyricsPanel && lyricsPanel.boxOpen,
+    locked: () => !!lyricsPanel && lyricsPanel.busy,
   });
 }
 
@@ -4527,7 +4566,8 @@ function updateUi() {
     app.timeline.setLoop(player.loop);
     app.timeline.setPosition(player.position, player.playing);
   }
-  if (lyricsPanel) lyricsPanel.render(); // the line sung lit (3.9.0)
+  if (lyricsPanel) lyricsPanel.render();
+  if (lyricsSheet) lyricsSheet.render(); // the bar playing lit, the word sung (3.10.0)
   renderChartLyrics();
   // The grid shown or hidden: the eye beside Bars and chords.
   const hasGrid = !!(song && app.grid.bars.length);
@@ -4782,9 +4822,8 @@ function updateUi() {
 function renderRibbon() {
   if (!ribbon) return;
   const song = player.song;
-  // The phone: Lyrics for a song with lyrics only (3.9.0).
-  const noLyrics = phone && !(song && app.lyrics);
-  if ($("lyrics-card").hidden !== noLyrics) $("lyrics-card").hidden = noLyrics;
+  // Lyrics: a computer only (3.10.0; the phone reads the words in their card).
+  if ($("lyrics-card").hidden !== phone) $("lyrics-card").hidden = phone;
   ribbon.sync();
   const badge = (tab, text, dot = "") => {
     const el = $(`tab-${tab}`).querySelector(".rtab-badge");
@@ -5048,6 +5087,7 @@ function onKey(e) {
     return;
   }
   if (typing || !open) return;
+  if (lyricsSheet && lyricsSheet.key(e)) return; // the words selected in the Lyrics card (3.10.0)
   if (editor.key(e)) return;
   // Ctrl+C, ⌘C: the clips selected copied (not the text selected on the
   // page); Ctrl+V, ⌘V: pasted at the playhead. The chords of the bars
@@ -5284,6 +5324,7 @@ function relabel() {
   editor.relabel();
   recording.relabel();
   if (lyricsPanel) lyricsPanel.relabel();
+  if (lyricsSheet) lyricsSheet.relabel();
   renderLibrary();
   renderRecent();
   paintExportStatus();
@@ -5445,6 +5486,9 @@ window.euteria = {
   },
   get lyricsPanel() {
     return lyricsPanel;
+  },
+  get lyricsSheet() {
+    return lyricsSheet;
   },
   steps,
   metro,
