@@ -1,26 +1,36 @@
 // The Lyrics card (3.10.0), under the tracks: the song as the chord chart for
 // MuseScore writes it. Its sections, each starting a row, their bars side by
-// side as many as the card is wide (two on the smartphone), a bar wider where
-// its words need it; in each bar its beats (the slots a chord may start on),
-// the chord that starts on a beat above it and the words that start on it
-// below (src/lyrics.js beatOf(), as chartWords() puts them in the chart), the
-// bar's number and the note that starts on it. As the song plays its bar is
-// lit, a line runs across its beats and the word sung is gold; the card keeps
-// the bar in view (scrolling itself, not the page), unless it was just
-// scrolled by hand. A song without bars, or words not aligned yet: their
-// lines.
+// side as many as the card is wide, each as wide as its words (3.11.0: a beat
+// at least as wide as a chord needs), the rows filled; in each bar its beats
+// (the slots a chord may start on), the chord that starts on a beat above it
+// and the words that start on it below (src/lyrics.js beatOf(), as
+// chartWords() puts them in the chart), the bar's number and the note that
+// starts on it. As the song plays its bar is lit, a line runs across its
+// beats and the word sung is gold; the card keeps the bar in view (scrolling
+// itself, not the page), unless it was just scrolled by hand. A song without
+// bars, or words not aligned yet: their lines.
+//
+// Or (3.11.0, the button by the card's title, remembered in this browser) the
+// text and chords, as a song book or a chord site writes them: a row per line
+// sung, its words on the left, the chord over the word it changes on (over a
+// space where no word starts with it; the first in the row, and those of a
+// bar without words, even the same as before), a bar line where each bar
+// starts (the words sung before it, the pickup, first); the bars between the
+// lines, one or two at the end of the line before, more a row of their
+// chords; the sections' titles over their first rows. As the song plays the
+// word sung is gold and its bar lit.
 //
 // A computer corrects the words here (the smartphone only reads them; a tap
 // on a word takes the song to its bar). A click on a word selects it and takes
 // the song to the start of its bar (playing, it plays on from there); with
-// Shift, the words from the one selected to it. Dragged, a word (the words
-// selected, when it is one of them) goes to the beat it is dropped on, with
-// the words already there, and those it passes are pushed on (src/lyrics.js
-// shiftWords()): where the Vocals track starts a sound in that beat, else at
-// its start. Alt+← → move the words
-// selected a beat; a double click writes a word again (Return keeps it, Esc
-// leaves it: more words split it, none takes it away); Backspace takes the
-// words selected away; Esc deselects. A click on a beat takes the song there.
+// Shift, the words from the one selected to it. Dragged (in the bars), a word
+// (the words selected, when it is one of them) goes to the beat it is dropped
+// on, with the words already there, and those it passes are pushed on
+// (src/lyrics.js shiftWords()): where the Vocals track starts a sound in that
+// beat, else at its start. Alt+← → move the words selected a beat; a double
+// click writes a word again (Return keeps it, Esc leaves it: more words split
+// it, none takes it away); Backspace takes the words selected away; Esc
+// deselects. A click on a beat (a chord, a bar line) takes the song there.
 // The words placed by hand are shown so (Realign keeps them where they are);
 // those without a time yet, dashed, after the word before them. Every change
 // is a step to undo.
@@ -35,6 +45,20 @@ const $ = (id) => document.getElementById(id);
 const DRAG = 5; // px a word moves before it is dragged
 const HANDS_OFF = 3000; // ms the card does not follow the song after it is scrolled by hand
 const EDGE = 40; // px from the card's top or bottom where a drag scrolls it
+const VIEW_KEY = "euteria-lyrics-view"; // "bars" or "text" (3.11.0)
+const VIEWS = ["bars", "text"];
+// Where a click lands: a beat of the bars, a beat of the text (with a chord
+// or words), a bar line of the text.
+const SPOTS = ".ls-beat, .lt-cell, .lt-bl[data-bar]";
+
+const readView = () => {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return VIEWS.includes(v) ? v : "bars";
+  } catch (_) {
+    return "bars";
+  }
+};
 
 export class LyricsSheet {
   // ctx: {phone, player, grid(), lyrics(), set(lyrics) (a step), seek(t),
@@ -47,13 +71,15 @@ export class LyricsSheet {
     this.ctx = ctx;
     this.card = $("lyrics-sheet");
     this.body = $("lyrics-bars");
+    this.views = $("lyrics-views");
+    this.view = readView(); // "bars" or "text" (3.11.0)
     this.sel = null; // the words selected: {lo, hi, anchor}
-    this.drawn = null; // what the card shows: {lyrics, grid, chords}
+    this.drawn = null; // what the card shows: {lyrics, grid, chords, view, plain}
     this.wordEls = [];
-    this.barEls = [];
-    this.cells = new Map(); // "bar:slot" -> its cell
-    this.barWidth = 0; // px (fit())
-    this.perRow = 0;
+    this.barEls = []; // the bars (the bars)
+    this.cells = new Map(); // "bar:slot" -> its cell (the bars)
+    this.segs = new Map(); // bar -> its pieces in the rows (the text)
+    this.rowOf = []; // bar -> the row it starts in (the text)
     this.cur = { bar: -1, word: -1 };
     this.head = null; // the line running across the bar playing
     this.press = null; // a pointer down on the card
@@ -79,7 +105,13 @@ export class LyricsSheet {
     body.addEventListener("wheel", byHand, { passive: true });
     body.addEventListener("touchmove", byHand, { passive: true });
     body.addEventListener("pointerdown", (e) => e.target === body && byHand());
-    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.fit()).observe(body);
+    // Wider or narrower: the line across the bar playing where its beat is now.
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.follow(true)).observe(body);
+    this.views.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-view]");
+      if (b && !b.disabled) this.setView(b.dataset.view);
+    });
+    this.showView();
     // A click anywhere else lets the words selected go (the keys back to the page).
     document.addEventListener(
       "pointerdown",
@@ -93,33 +125,25 @@ export class LyricsSheet {
     );
   }
 
-  // The width of a bar: the card's width shared by as many as fit (two on the
-  // smartphone, four in a card 1120 px wide), each at least 280 px.
-  fit() {
-    const w = this.body.clientWidth;
-    if (!w) return;
-    const n = this.ctx.phone ? 2 : Math.max(2, Math.min(6, Math.floor(w / 280)));
-    const bar = Math.floor((w - 5) / n);
-    if (bar === this.barWidth && n === this.perRow) return;
-    this.barWidth = bar;
-    this.perRow = n;
-    this.body.style.setProperty("--bar-w", `${bar}px`);
-    this.spans();
+  // The bars or the text and chords (3.11.0): the card drawn so, the choice
+  // kept in this browser.
+  setView(view) {
+    if (!VIEWS.includes(view) || view === this.view) return;
+    this.view = view;
+    try {
+      localStorage.setItem(VIEW_KEY, view);
+    } catch (_) {}
+    this.cancel();
+    this.showView();
+    this.drawn = null; // drawn again, at the bar playing
+    this.render();
   }
 
-  // Each bar as wide as a whole number of bar widths, its words on one line
-  // (as wide as the row, at most: there they go on more lines): the bar
-  // lines of the rows in line, as in a chart.
-  spans() {
-    const bars = this.barEls.filter(Boolean);
-    const w = this.barWidth;
-    if (!bars.length || !w) return;
-    for (const el of bars) el.style.width = "";
-    const need = bars.map((el) => el.offsetWidth);
-    bars.forEach((el, k) => {
-      const span = Math.min(this.perRow, Math.max(1, Math.ceil((need[k] - 0.5) / w)));
-      el.style.width = span >= this.perRow ? "100%" : `${span * w}px`;
-    });
+  // The button of the view shown pressed, its how-to shown.
+  showView() {
+    for (const b of this.views.querySelectorAll("button[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === this.view));
+    for (const p of this.card.querySelectorAll(".ls-how[data-view]")) p.hidden = p.dataset.view !== this.view;
+    this.body.dataset.view = this.view;
   }
 
   // Another song: nothing selected, the voice read again when needed, the
@@ -138,6 +162,8 @@ export class LyricsSheet {
     this.wordEls = [];
     this.barEls = [];
     this.cells = new Map();
+    this.segs = new Map();
+    this.rowOf = [];
     this.head = null;
     this.body.replaceChildren();
     this.body.scrollTop = 0;
@@ -158,65 +184,100 @@ export class LyricsSheet {
     if (!show) return;
     const box = this.ctx.boxOpen();
     if (this.body.hidden !== box) this.body.hidden = box;
-    if (box) return;
+    if (box) {
+      this.viewsOff(true);
+      return;
+    }
     const lyrics = this.ctx.lyrics();
     const grid = this.ctx.grid();
     const chords = this.ctx.chordKey();
     if (this.edit) return; // a word being written again: the card as it is
     if (!this.drawn || this.drawn.lyrics !== lyrics || this.drawn.grid !== grid || this.drawn.chords !== chords) this.draw(lyrics, grid, chords);
+    // The views alike while the words are only lines (no bars, no times).
+    this.viewsOff(!this.drawn || this.drawn.plain);
     this.follow();
+  }
+
+  viewsOff(off) {
+    for (const b of this.views.querySelectorAll("button[data-view]")) if (b.disabled !== off) b.disabled = off;
   }
 
   // Where each word is shown: {at ("bar:slot" of each word, those without a
   // time on the beat of the word before them; before the first bar, on its
-  // first beat), unplaced (by word: no time yet)}.
-  places(lyrics, grid) {
-    const at = new Array(lyrics.words.length);
-    const unplaced = new Uint8Array(lyrics.words.length);
-    let last = "0:0";
+  // first beat), g (the same beat, its index in slots), unplaced (by word: no
+  // time yet)}.
+  places(lyrics, grid, slots) {
+    const n = lyrics.words.length;
+    const at = new Array(n);
+    const g = new Int32Array(n);
+    const unplaced = new Uint8Array(n);
+    let last = [0, 0];
     lyrics.words.forEach((w, i) => {
       const t = lyrics.times[i];
       if (Number.isFinite(t)) {
         let { bar, slot } = beatOf(grid, t);
         if (bar < 0) [bar, slot] = [0, 0];
-        last = `${bar}:${slot}`;
+        last = [bar, slot];
       } else unplaced[i] = 1;
-      at[i] = last;
+      at[i] = `${last[0]}:${last[1]}`;
+      g[i] = Math.max(0, Math.min(slots.count - 1, slots.first[last[0]] + last[1]));
     });
-    return { at, unplaced };
+    return { at, g, unplaced };
   }
 
   // The card drawn (again: where it was scrolled to; the first time for the
-  // song, at the bar playing).
+  // song or the view, at the bar playing).
   draw(lyrics, grid, chords) {
     const first = !this.drawn;
     const top = this.body.scrollTop;
-    this.drawn = { lyrics, grid, chords };
+    this.drawn = { lyrics, grid, chords, view: this.view, plain: true };
     this.cur = { bar: -1, word: -1 };
     this.head = null;
     this.wordEls = [];
     this.barEls = [];
     this.cells = new Map();
+    this.segs = new Map();
+    this.rowOf = [];
     if (this.sel && (!lyrics || this.sel.hi >= lyrics.words.length)) this.sel = null;
-    const out = document.createDocumentFragment();
     if (!lyrics) {
       this.body.replaceChildren();
       return;
     }
     if (!grid.bars.length || !placedCount(lyrics)) {
-      out.append(this.plain(lyrics, grid.bars.length > 0));
-      this.body.replaceChildren(out);
-      this.fit();
+      this.body.replaceChildren(this.plain(lyrics, grid.bars.length > 0));
       this.follow(true);
       return;
     }
-    const { at, unplaced } = this.places(lyrics, grid);
+    this.drawn.plain = false;
+    const slots = slotsOf(grid);
+    const places = this.places(lyrics, grid, slots);
+    this.body.replaceChildren(this.view === "text" ? this.textOf(lyrics, grid, slots, places) : this.barsOf(lyrics, grid, slots, places));
+    this.showSel();
+    if (!first) this.body.scrollTop = top;
+    this.follow(true, first);
+  }
+
+  // A word as the card shows it.
+  wordEl(lyrics, i, unplaced) {
+    const w = document.createElement("span");
+    w.className = "lw";
+    if (lyrics.hand.has(i)) w.classList.add("hand");
+    if (unplaced[i]) w.classList.add("unplaced");
+    w.dataset.w = String(i);
+    w.textContent = lyrics.words[i].text;
+    this.wordEls[i] = w;
+    return w;
+  }
+
+  // ----- the bars ---------------------------------------------------------------------
+
+  barsOf(lyrics, grid, slots, { at, unplaced }) {
+    const out = document.createDocumentFragment();
     const byCell = new Map();
     at.forEach((cell, i) => {
       if (!byCell.has(cell)) byCell.set(cell, []);
       byCell.get(cell).push(i);
     });
-    const slots = slotsOf(grid);
     const sections = grid.sections || [];
     const titles = sectionTitles(sections);
     // The blocks of bars: each section, and the bars between (or before) them.
@@ -252,12 +313,7 @@ export class LyricsSheet {
       block.append(row);
       out.append(block);
     }
-    this.body.replaceChildren(out);
-    this.fit();
-    this.spans();
-    this.showSel();
-    if (!first) this.body.scrollTop = top;
-    this.follow(true, first);
+    return out;
   }
 
   barEl(lyrics, grid, slots, bar, byCell, unplaced) {
@@ -294,15 +350,8 @@ export class LyricsSheet {
       const words = document.createElement("div");
       words.className = "ls-words";
       for (const i of byCell.get(`${bar}:${k}`) || []) {
-        const w = document.createElement("span");
-        w.className = "lw";
-        if (lyrics.hand.has(i)) w.classList.add("hand");
-        if (unplaced[i]) w.classList.add("unplaced");
-        w.dataset.w = String(i);
-        w.textContent = lyrics.words[i].text;
-        this.wordEls[i] = w;
         if (words.childNodes.length) words.append(" ");
-        words.append(w);
+        words.append(this.wordEl(lyrics, i, unplaced));
       }
       cell.append(chord, words);
       beats.append(cell);
@@ -310,6 +359,130 @@ export class LyricsSheet {
     }
     el.append(beats);
     this.barEls[bar] = el;
+    return el;
+  }
+
+  // ----- the text and chords (3.11.0) ------------------------------------------------
+
+  textOf(lyrics, grid, slots, { g, unplaced }) {
+    // The beats of the words in order (a word never before the one before it).
+    g = Int32Array.from(g);
+    for (let i = 1; i < g.length; i++) if (g[i] < g[i - 1]) g[i] = g[i - 1];
+    const chord = Array.from({ length: slots.count }, (_, q) => this.ctx.chord(slots.bar[q], slots.slot[q]) || "");
+    const before = new Array(slots.count); // the chord playing before each beat
+    let playing = "";
+    for (let q = 0; q < slots.count; q++) {
+      before[q] = playing;
+      if (chord[q]) playing = chord[q];
+    }
+    const sections = grid.sections || [];
+    const titles = sectionTitles(sections);
+    const out = document.createDocumentFragment();
+    let sec = -1;
+    let stanza = -1;
+    for (const row of textRows(lyrics, slots, g, chord, before, sections)) {
+      const s = sections.findIndex((x) => x.lo <= row.home && row.home <= x.hi);
+      if (s !== sec) {
+        if (s >= 0 && titles[s]) {
+          const title = document.createElement("div");
+          title.className = "ls-title lt-title";
+          title.textContent = titles[s];
+          title.style.setProperty("--sec", sectionColor(sections[s]));
+          out.append(title);
+        }
+        sec = s;
+      }
+      const el = this.rowEl(lyrics, slots, g, chord, before, row, unplaced);
+      if (row.kind === "line") {
+        const st = lyrics.lines[row.line].stanza;
+        if (stanza >= 0 && st !== stanza) el.classList.add("lt-stanza");
+        stanza = st;
+      }
+      out.append(el);
+    }
+    return out;
+  }
+
+  // A row of the text: the beats it runs over, each bar a piece (its bar
+  // line, its beats with a chord or words); a beat already in the row before
+  // (a line sharing it) only with this line's words.
+  rowEl(lyrics, slots, g, chord, before, row, unplaced) {
+    const el = document.createElement("div");
+    const line = row.kind === "line";
+    el.className = line ? "lt-row lt-line" : "lt-row lt-chords";
+    const words = new Map(); // beat -> the line's words on it
+    const sung = new Set(); // the bars with its words
+    if (line) {
+      const [lo, hi] = lyrics.spans[row.line];
+      for (let i = lo; i <= hi; i++) {
+        if (!words.has(g[i])) words.set(g[i], []);
+        words.get(g[i]).push(i);
+        sung.add(slots.bar[g[i]]);
+      }
+    }
+    let seg = null;
+    const close = () => {
+      // A bar with nothing on it (held, or without a chord): a space, to see it.
+      if (seg && !seg.querySelector(".lt-cell")) seg.append(rest(+seg.dataset.bar, 0, line));
+    };
+    const piece = (bar) => {
+      if (seg && +seg.dataset.bar === bar) return seg;
+      close();
+      seg = document.createElement("span");
+      seg.className = "lt-seg";
+      seg.dataset.bar = String(bar);
+      el.append(seg);
+      if (!this.segs.has(bar)) this.segs.set(bar, []);
+      this.segs.get(bar).push(seg);
+      if (!this.rowOf[bar]) this.rowOf[bar] = el;
+      return seg;
+    };
+    let shown = false; // a chord shown in the row yet
+    for (let q = row.lo; q <= row.hi; q++) {
+      const bar = slots.bar[q];
+      const k = slots.slot[q];
+      const fresh = q >= row.from;
+      if (fresh && k === 0) {
+        const b = document.createElement("span");
+        b.className = "lt-bl";
+        b.dataset.bar = String(bar);
+        b.dataset.slot = "0";
+        piece(bar).append(b);
+      }
+      const text = fresh ? chord[q] : "";
+      // In a line: a chord where it changes, the first in the row, those of
+      // a bar without its words; in a row of chords: each.
+      const show = !!text && (!line || !shown || text !== before[q] || !sung.has(bar));
+      const ws = words.get(q);
+      if (!show && !ws) continue;
+      if (show) shown = true;
+      const cell = document.createElement("span");
+      cell.className = "lt-cell";
+      cell.dataset.bar = String(bar);
+      cell.dataset.slot = String(k);
+      const c = document.createElement("span");
+      c.className = "lt-ch";
+      c.textContent = show ? text : "";
+      cell.append(c);
+      if (line) {
+        const w = document.createElement("span");
+        w.className = "lt-ws";
+        if (ws) {
+          for (const i of ws) {
+            if (w.childNodes.length) w.append(" ");
+            w.append(this.wordEl(lyrics, i, unplaced));
+          }
+        } else cell.classList.add("lt-rest");
+        cell.append(w);
+      }
+      piece(bar).append(cell);
+    }
+    close();
+    if (!line && seg) {
+      const end = document.createElement("span");
+      end.className = "lt-bl lt-end";
+      seg.append(end);
+    }
     return el;
   }
 
@@ -345,8 +518,9 @@ export class LyricsSheet {
     for (let i = this.sel.lo; i <= this.sel.hi; i++) if (this.wordEls[i]) this.wordEls[i].classList.add("sel");
   }
 
-  // The bar playing lit, the line across its beats, the word sung gold; the
-  // bar kept in view as the song plays (scroll: now, playing or not).
+  // The bar playing lit, the line across its beats (the bars), the word sung
+  // gold; the bar kept in view as the song plays (scroll: now, playing or
+  // not).
   follow(force = false, scroll = false) {
     const d = this.drawn;
     if (!d || !d.lyrics) return;
@@ -363,6 +537,17 @@ export class LyricsSheet {
     if (grid.bars.length) {
       bar = barAt(grid, t);
       if (bar >= 0 && bar === grid.bars.length - 1 && t >= grid.bars[bar] + barLength(grid, bar)) bar = -1;
+    }
+    if (d.view === "text") {
+      // The text: the pieces of the bar lit, its row kept in view.
+      if (bar !== this.cur.bar || force) {
+        for (const el of this.segs.get(this.cur.bar) || []) el.classList.remove("lt-on");
+        for (const el of this.segs.get(bar) || []) el.classList.add("lt-on");
+        const row = this.rowOf[bar];
+        if (row && (player.playing || scroll)) this.keepInView(row, scroll);
+      }
+      this.cur = { bar, word };
+      return;
     }
     if (bar !== this.cur.bar || force) {
       const old = this.barEls[this.cur.bar];
@@ -410,7 +595,7 @@ export class LyricsSheet {
   down(e) {
     if (e.button !== 0 || this.edit) return;
     const w = e.target.closest(".lw");
-    const cell = e.target.closest(".ls-beat");
+    const cell = e.target.closest(SPOTS);
     if (!w && !cell) return;
     this.press = { i: w ? +w.dataset.w : -1, cell, x: e.clientX, y: e.clientY, shift: e.shiftKey, id: e.pointerId };
     if (w && this.editable()) {
@@ -424,7 +609,8 @@ export class LyricsSheet {
 
   moveTo(e) {
     const p = this.press;
-    if (!p || p.id !== e.pointerId || !this.editable() || p.i < 0) return;
+    // Dragged in the bars only (the text: a click, a double click).
+    if (!p || p.id !== e.pointerId || !this.editable() || p.i < 0 || !this.drawn || this.drawn.view !== "bars") return;
     if (!this.drag) {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG) return;
       // Dragged: the pointer the card's until it is let go (a click, or a
@@ -649,3 +835,98 @@ export class LyricsSheet {
 }
 
 const slotsAt = (grid, i) => slotTimes(grid, i);
+
+// A beat of the text with nothing on it (in a line: no word): a space.
+function rest(bar, slot, line) {
+  const cell = document.createElement("span");
+  cell.className = "lt-cell lt-rest";
+  cell.dataset.bar = String(bar);
+  cell.dataset.slot = String(slot);
+  const c = document.createElement("span");
+  c.className = "lt-ch";
+  cell.append(c);
+  if (line) {
+    const w = document.createElement("span");
+    w.className = "lt-ws";
+    cell.append(w);
+  }
+  return cell;
+}
+
+// The rows of the text and chords (3.11.0), in order: {kind ("line", with
+// line, its index; or "chords"), lo, hi (the beats it runs over: indexes in
+// slots, src/lyrics.js slotsOf()), from (its first beat not in the row
+// before: its bar lines and chords from there), home (the bar whose section
+// it is in: a line's first bar line after its pickup)}. A line runs from its
+// first word (from the start of its bar, when a chord changes before the word
+// there) to the end of the bar of its last word, or to the next line when it
+// starts in that bar. The bars without words between lines and after the
+// last: those in the section of the line before, one or two, at the end of
+// its row; the rest (and those before the first line), rows of chords, one
+// for each section they are in (not the bars before the first chord or word,
+// nor those after the last chord). g: the beat of each word (in order);
+// chord: the chord written on each beat (""); before: the chord playing
+// before each beat.
+export function textRows(lyrics, slots, g, chord, before, sections) {
+  const count = slots.count;
+  const rows = [];
+  if (!count || !lyrics.words.length) return rows;
+  const secOf = (bar) => sections.findIndex((x) => x.lo <= bar && bar <= x.hi);
+  const barEnd = (bar) => slots.first[bar + 1] - 1;
+  const chordRows = (lo, hi) => {
+    let a = lo;
+    for (let bar = lo; bar <= hi; bar++) {
+      if (bar === hi || secOf(bar + 1) !== secOf(a)) {
+        rows.push({ kind: "chords", lo: slots.first[a], hi: barEnd(bar), from: slots.first[a], home: a });
+        a = bar + 1;
+      }
+    }
+  };
+  // Bars lo..hi without words: those in the section of the line before, one
+  // or two, at the end of its row; the rest rows of chords.
+  const gap = (lo, hi) => {
+    const last = rows[rows.length - 1];
+    if (last && last.kind === "line") {
+      const sec = secOf(slots.bar[last.hi]);
+      let end = lo - 1;
+      while (end < hi && secOf(end + 1) === sec) end++;
+      if (end >= lo && end - lo < 2) {
+        last.hi = barEnd(end);
+        lo = end + 1;
+      }
+    }
+    if (lo <= hi) chordRows(lo, hi);
+  };
+  let firstChord = count;
+  let lastChord = -1;
+  for (let q = 0; q < count; q++) {
+    if (!chord[q]) continue;
+    if (firstChord === count) firstChord = q;
+    lastChord = q;
+  }
+  const spans = lyrics.spans;
+  let pos = slots.first[slots.bar[Math.min(firstChord, g[spans[0][0]])]];
+  for (let l = 0; l < spans.length; l++) {
+    const [lo, hi] = spans[l];
+    const a = g[lo];
+    const b = Math.max(a, g[hi]);
+    const barA = slots.bar[a];
+    if (pos < slots.first[barA]) {
+      gap(slots.bar[pos], barA - 1);
+      pos = slots.first[barA];
+    }
+    let start = Math.min(a, pos);
+    if (pos < a) {
+      let change = false;
+      for (let q = pos; q < a; q++) if (chord[q] && chord[q] !== before[q]) change = true;
+      if (!change) start = a;
+    }
+    const next = l + 1 < spans.length ? g[spans[l + 1][0]] : count;
+    const end = Math.max(b, Math.min(barEnd(slots.bar[b]), next - 1));
+    const home = slots.slot[a] === 0 || slots.bar[a] + 1 > slots.bar[end] ? slots.bar[a] : slots.bar[a] + 1;
+    rows.push({ kind: "line", line: l, lo: start, hi: end, from: pos, home });
+    pos = Math.max(pos, end + 1);
+  }
+  if (pos < count && lastChord >= pos) gap(slots.bar[pos], slots.bar[lastChord]);
+  return rows;
+}

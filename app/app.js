@@ -106,7 +106,7 @@ function renderShortcuts() {
     [tr("Sections"), tr("Click: a section (or a bar); again on the bars selected: their name")],
     [tr("Notes"), tr("Click a bar or a note, or drag along bars, and write. After a section: a click on its bars, the note of the section; again, the note of one bar")],
     [tr("Resting on a lane"), tr("The notes, the chords and the sections, whole")],
-    [tr("Lyrics"), tr("Click a word: the song from its bar. Drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again")],
+    [tr("Lyrics"), tr("Click a word: the song from its bar. In Bars, drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again")],
   ];
   const fill = (dl, rows) => {
     dl.textContent = "";

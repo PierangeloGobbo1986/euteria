@@ -887,7 +887,7 @@ export const IT = {
   "The words selected in Lyrics: a beat back or forward": "Le parole selezionate in Testo: un movimento indietro o avanti",
   "Backspace": "Backspace",
   "Takes away the words selected in Lyrics": "Toglie le parole selezionate in Testo",
-  "Click a word: the song from its bar. Drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again": "Clic su una parola: il brano dalla sua battuta. Trascinala sul movimento in cui è cantata (le parole che scavalca vengono spinte oltre); Maiusc+clic: più parole; doppio clic: riscrivila",
+  "Click a word: the song from its bar. In Bars, drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again": "Clic su una parola: il brano dalla sua battuta. In Battute, trascinala sul movimento in cui è cantata (le parole che scavalca vengono spinte oltre); Maiusc+clic: più parole; doppio clic: riscrivila",
   "Align stopped: {error}": "Allineamento interrotto: {error}",
   "This model needs the GPU (WebGPU) of Chrome or Edge on a computer.": "Questo modello richiede la GPU (WebGPU) di Chrome o Edge su computer.",
   "Whisper does not know the language {language}.": "Whisper non conosce la lingua {language}.",
@@ -898,4 +898,10 @@ export const IT = {
   "Its lyrics came with it (Lyrics).": "Con l’analisi è arrivato anche il testo (Testo).",
   "Changes not saved yet.": "Modifiche non ancora salvate.",
   "With lyrics": "Con il testo",
+  // 3.11.0: the Lyrics card, its bars or its text and chords
+  "How the lyrics are shown": "Come si vede il testo",
+  "The words on the beats of each bar, under the chords": "Le parole sui movimenti di ogni battuta, sotto gli accordi",
+  "The lines sung, the chords over the words, a bar line where each bar starts": "I versi cantati, gli accordi sopra le parole, una stanghetta dove inizia ogni battuta",
+  "Text and chords": "Testo e accordi",
+  "Click: the song from its bar · Shift-click: more words · Alt+← →: a beat · Double-click: write it again · Backspace: take them away · Blue: placed by hand (Realign keeps them) · To drag the words: Bars": "Clic: il brano dalla sua battuta · Maiusc+clic: più parole · Alt+← →: un movimento · Doppio clic: riscrivila · Backspace: toglile · In blu: messe a mano (Riallinea le lascia lì) · Per trascinare le parole: Battute",
 };

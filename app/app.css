@@ -1479,17 +1479,26 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 [data-layout=phone] .cres-actions button, [data-layout=phone] .community-body .row button { min-height: 44px; }
 
 /* 3.9.0: the Lyrics tab (app/lyrics-panel.js), its tools; 3.10.0: the Lyrics card under the
-   tracks (app/lyrics-sheet.js). The sections, each a row of bars (a bar line between them) as wide
-   as the card allows, a bar wider where its words need it; in each bar its beats (a dotted line
-   between them), the chord over a beat, the words under it; the bar's number and its note. The
-   bar playing lit, a gold line across its beats, the word sung gold. The words placed by hand
-   blue, those without a time yet dashed; those selected outlined; the beat a word is dragged to
-   lit. The card scrolls inside itself, as high as the window under the transport. */
+   tracks (app/lyrics-sheet.js). The sections, each a row of bars (a bar line between them), as
+   many bars on a line as fit, each as wide as its words (3.11.0), the lines filled but the last;
+   in each bar its beats (a dotted line between them, each at least as wide as a chord), the chord
+   over a beat, the words under it; the bar's number and its note. The bar playing lit, a gold
+   line across its beats, the word sung gold. The words placed by hand blue, those without a time
+   yet dashed; those selected outlined; the beat a word is dragged to lit. The card scrolls inside
+   itself, as high as the window under the transport. 3.11.0: the view (Bars, Text and chords) by
+   the title; the text: a row per line sung, the chords over the words, a bar line where each bar
+   starts, the bar playing lit. */
 #tab-lyrics { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6h11M3.5 10.5h11M3.5 15h7'/%3E%3Cpath d='M18.5 17V5.5l2.5 1'/%3E%3Cellipse cx='16.6' cy='17.2' rx='2.3' ry='1.7' fill='black' stroke='none' transform='rotate%28-20 16.6 17.2%29'/%3E%3C/svg%3E"); }
 .lyrics-card .lyrics-status { margin: 10px 0 0; }
 [data-layout=computer] #ribbon .lyrics-how { max-width: 230px; }
-.lyrics-sheet .card-head { align-items: baseline; justify-content: flex-start; column-gap: 18px; }
+.lyrics-sheet .card-head { align-items: center; justify-content: flex-start; column-gap: 18px; }
 .ls-how { margin: 0; font-size: 12px; line-height: 1.35; }
+.ls-how[hidden] { display: none; }
+.ls-views { display: inline-flex; flex: none; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--field); }
+.ls-views button { min-height: 0; height: 24px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.ls-views button:hover:not(:disabled) { color: var(--text); }
+.ls-views button[aria-pressed=true] { background: var(--accent-bg); color: #d8fff3; box-shadow: inset 0 0 0 1px var(--accent); }
+.ls-views button:disabled { opacity: .45; }
 .lyrics-text { display: block; width: 100%; min-height: 260px; margin: 0; padding: 10px 12px; border: 1px solid var(--border-hi); border-radius: 10px; background: var(--field); color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; box-sizing: border-box; }
 .lyrics-text[hidden] { display: none; }
 .ls-bars { position: relative; overflow-y: auto; overscroll-behavior: contain; max-height: max(300px, calc(var(--app-h, 100vh) - var(--tl-stick, 160px) - 120px)); padding: 0 2px 4px; -webkit-user-select: none; user-select: none; }
@@ -1499,19 +1508,21 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .ls-title { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .ls-title::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--sec, #98a3a4); }
 .ls-row { display: flex; flex-wrap: wrap; border-left: 1px solid var(--border-hi); }
-.ls-bar { position: relative; flex: 0 0 auto; box-sizing: border-box; width: max-content; min-width: var(--bar-w, 280px); max-width: 100%; padding: 2px 0 5px; border-right: 1px solid var(--border-hi); }
+.ls-row::after { content: ""; flex: 1000 1 0px; } /* the last line: its bars as wide as their words */
+.ls-bar { position: relative; flex: 1 0 auto; box-sizing: border-box; min-width: 0; max-width: 100%; padding: 2px 0 5px; border-right: 1px solid var(--border-hi); }
 .ls-bar.ls-cur { background: rgba(107, 183, 170, .08); }
-.ls-top { display: flex; align-items: baseline; gap: 8px; height: 15px; padding: 0 6px; font-size: 10.5px; line-height: 15px; color: var(--dim); }
+.ls-top { display: flex; align-items: baseline; gap: 8px; box-sizing: border-box; width: 0; min-width: 100%; height: 15px; padding: 0 5px; font-size: 10.5px; line-height: 15px; color: var(--dim); }
 .ls-num { flex: none; font-variant-numeric: tabular-nums; }
 .ls-bar.ls-cur .ls-num { color: var(--accent); }
 .ls-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8fb3e0; }
-.ls-beats { position: relative; display: grid; grid-template-columns: repeat(var(--beats, 4), minmax(min-content, 1fr)); }
-.ls-beat { min-width: 0; padding: 0 6px; border-radius: 4px; }
+.ls-beats { position: relative; display: grid; grid-template-columns: repeat(var(--beats, 4), minmax(var(--beat-w, 38px), auto)); }
+.ls-beat { min-width: 0; padding: 0 5px; border-radius: 4px; }
 .ls-beat + .ls-beat { border-left: 1px dotted rgba(255, 255, 255, .09); border-radius: 0 4px 4px 0; }
 .ls-chord { min-height: 18px; font-size: 13px; font-weight: 700; line-height: 18px; color: #e8cf9c; white-space: nowrap; }
 .ls-words { min-height: 22px; font-size: 15px; line-height: 22px; color: var(--text); }
 .ls-bars .lw { padding: 0 1px; border-radius: 4px; transition: color .15s, background-color .15s; }
 [data-layout=computer] .ls-bars .lw { cursor: grab; }
+[data-layout=computer] .ls-bars[data-view=text] .lw { cursor: pointer; }
 [data-layout=computer] .ls-bars .lw:hover { background: rgba(255, 255, 255, .07); }
 .ls-bars .lw.hand { color: #a9bdf2; }
 .ls-bars .lw.unplaced { color: var(--muted); text-decoration: underline dashed var(--dim); text-underline-offset: 4px; }
@@ -1522,11 +1533,29 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .ls-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--gold); opacity: .85; pointer-events: none; }
 .ls-ghost { position: fixed; left: 0; top: 0; z-index: 100; padding: 3px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-bg); color: var(--text); font-size: 15px; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
 .ls-edit { width: auto; min-width: 4ch; height: 22px; margin: 0; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--field); color: var(--text); font: inherit; font-size: 15px; box-sizing: border-box; }
+.lt-title { margin-top: 14px; }
+.lt-title:first-child { margin-top: 0; }
+.lt-row { display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 4px; margin: 0 0 7px; }
+.lt-row.lt-stanza { margin-top: 14px; }
+.lt-title + .lt-row { margin-top: 0; }
+.lt-seg { display: inline-flex; flex-wrap: wrap; align-items: flex-end; max-width: 100%; padding: 0 2px 0 0; border-radius: 5px; }
+.lt-seg.lt-on { background: rgba(107, 183, 170, .1); }
+.lt-bl { flex: none; align-self: stretch; width: 1px; margin: 3px 7px 3px 2px; background: var(--border-hi); }
+.lt-bl.lt-end { margin: 3px 0 3px 4px; }
+.lt-seg.lt-on .lt-bl:not(.lt-end) { background: var(--accent); }
+.lt-cell { display: inline-flex; flex-direction: column; align-items: flex-start; border-radius: 4px; }
+.lt-ch { min-height: 17px; padding-right: .5em; font-size: 13px; font-weight: 700; line-height: 17px; color: #e8cf9c; white-space: nowrap; }
+.lt-ws { min-height: 24px; padding-right: .3em; font-size: 16.5px; line-height: 24px; color: var(--text); white-space: nowrap; }
+.lt-rest .lt-ws { min-width: 1.1em; }
+.lt-chords .lt-ch { min-height: 22px; font-size: 14px; line-height: 22px; padding-right: .7em; }
+.lt-chords .lt-rest .lt-ch { min-width: 1.4em; }
 .ls-lines .hint { margin: 0 0 8px; }
 .ls-line { font-size: 17px; line-height: 1.5; color: var(--muted); }
 .ls-line .lw.lit { color: var(--gold); }
-[data-layout=phone] .ls-bars { max-height: calc(var(--app-h, 100vh) * .62); }
+[data-layout=phone] .ls-bars { --beat-w: 32px; max-height: calc(var(--app-h, 100vh) * .62); }
 [data-layout=phone] .ls-beat { padding: 0 3px; }
 [data-layout=phone] .ls-words { font-size: 14.5px; }
 [data-layout=phone] .ls-chord { font-size: 12.5px; }
+[data-layout=phone] .ls-views button { height: 36px; padding: 0 12px; font-size: 13.5px; }
+[data-layout=phone] .lt-ws { font-size: 15.5px; }
 @media (prefers-reduced-motion: reduce) { .ls-bars .lw { transition: none; } }

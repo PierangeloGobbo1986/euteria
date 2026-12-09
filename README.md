@@ -30,7 +30,10 @@ line placed where the voice comes in again after a pause; the smartphone reads t
 **3.10.1** (December 2026): a word is written on the beat nearest to it, one sung on the "and"
 on the next beat (an anticipation), measured on Rivers of Babylon corrected by hand; the words
 placed by hand in 3.10.0 stay on their beats; the chart's *Lyrics* ticked for each song with
-words. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
+words. **3.11.0** (December 2026): the bars of the *Lyrics* card as wide as their words, as
+many on a line as fit; a button by its title to read the song as *Text and chords* instead, the
+words in lines with the chords over them and a bar line where each bar starts, as in a song
+book. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
 kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
@@ -423,21 +426,42 @@ Whisper is doing, and *Stop* stops it (the card is read-only meanwhile).
 tab is open; on the smartphone for a song with lyrics. The song as the chord chart writes it
 (`beatOf()`, `chartWords()`: what the card shows is what the score for MuseScore gets): its
 sections, each starting a row under its name (in the colour of the timeline), their bars side by
-side, as many as the card is wide (each at least 280 px, two on the smartphone), a bar line
-between them; a bar whose words need more is as wide as two bars, or a row (there its words go
-on more lines), so that the bar lines stay in line as in a chart. In each bar its number, the
-note that starts on it, and its beats (the slots a chord may start on: four in 4/4, two in
-6/8), a dotted line between them: the chord that starts on a beat over it (in the key and the
-names shown), the words written on it under it (the nearest beat to where each starts, above).
-As the song plays its bar is lit, a gold
-line runs across its beats and the word sung is gold; the card scrolls inside itself (as high
-as the window under the transport) to keep the bar playing in view, but not for three seconds
-after it is scrolled by hand. A song without bars, or lyrics without times yet, shows the lines
-of the words.
+side, a bar line between them. Since 3.11.0 each bar is as wide as its words (each beat at least
+38 px, 32 on the smartphone, wider where its chord or its words need it), as many on a line as
+fit, the lines filled but the last (3.10.0 to 3.10.1: bars at least 280 px wide, a whole number
+of them, so that the bar lines stayed in line as in a chart, and words far apart). A bar wider
+than the card wraps its words. In each bar its number, the note that starts on it, and its
+beats (the slots a chord may start on: four in 4/4, two in 6/8), a dotted line between them:
+the chord that starts on a beat over it (in the key and the names shown), the words written on
+it under it (the nearest beat to where each starts, above). As the song plays its bar is lit, a
+gold line runs across its beats and the word sung is gold; the card scrolls inside itself (as
+high as the window under the transport) to keep the bar playing in view, but not for three
+seconds after it is scrolled by hand. A song without bars, or lyrics without times yet, shows
+the lines of the words.
+
+*Text and chords* (3.11.0): the button by the card's title shows the song instead as a song
+book or a chord site writes it (*Bars* back; the choice kept in the browser,
+`euteria-lyrics-view`; on the smartphone too; off while the card shows only the lines). A row
+per line sung (`textRows()` in `app/lyrics-sheet.js`), its words on the left, on the same beats
+as in the bars, each chord over the beat it starts on: over the word sung there, or over a space
+where no word starts. In a line a chord is shown where it changes, the first in the row even
+the same as before, and those of a bar without its words; a bar line where each bar starts,
+so the words sung before the first bar line (the pickup) come first ("By the rivers of |
+Babylon"). A line runs from its first word to the end of the bar of its last word (or to the
+next line, when it starts in that bar), from the start of its first bar instead when a chord
+changes there before the first word. The bars without words between two lines: one or two, in
+the section of the line before, at the end of its row; more, rows of their chords ("| G | G | D
+| D |"), one for each section; so too the bars before the first line (not those before the
+first chord or word) and after the last (up to the last chord). The sections' titles over their
+first rows (a line's section: that of its first bar line after the pickup); a blank line in the
+text (a new verse) leaves more space. As the song plays the word sung is gold and its bar lit,
+the card keeping its row in view. A click on a word selects it and takes the song to the start
+of its bar, a click on a chord or a bar line to that beat; Shift-click, Alt+← →, double-click
+and Backspace as in the bars; dragging only in the bars, where the beats are seen.
 
 Corrections by hand, in the card, on a computer. A click on a word selects it (outlined) and
 takes the song to the start of its bar (playing, it plays on from there); a click on a beat
-takes the song to that beat. Dragged (a ghost of the word follows the pointer, the beat under it
+takes the song to that beat. Dragged in *Bars* (a ghost of the word follows the pointer, the beat under it
 lit, the card scrolling at its top and bottom edges), a word goes to the beat it is dropped on
 (`shiftWords()`): where the *Vocals* track starts a sound in that beat, before its half (3.10.1;
 the part after it is written on the next beat; its attacks and where it comes in again), else
@@ -1816,7 +1840,7 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
 - `index.html`, `app/`: the app (page, styles, `app.js`, the timeline in `timeline.js`,
   the editor of the grid and the chords in `editor.js`, undo and redo in `history.js`,
   the tabs of the song's tools (the ribbon) in `ribbon.js`, the *Lyrics* tab in
-  `lyrics-panel.js` and the *Lyrics* card in `lyrics-sheet.js`
+  `lyrics-panel.js` and the *Lyrics* card (its bars, its text and chords) in `lyrics-sheet.js`
   (the clips of the tracks are edited in `timeline.js` and `app.js`),
   the separation in `separate.js`,
   the tempo and chord detection, on request, in `detect.js`,
