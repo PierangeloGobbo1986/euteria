@@ -41,6 +41,8 @@ import { Ribbon } from "./ribbon.js";
 import { clipsToManifest, scaleClips, sameClips, clipsOf, cut as cutClip, remove as removeClips } from "../src/clips.js";
 import { sortable } from "./sortable.js";
 import { tr, trn, lang, setLang, onLangChange, translatePage, LANGUAGES } from "../src/i18n.js";
+import { readLyrics, lyricsFields, lyricsFrom, sameLyrics, chartWords, pasteLyrics, placedCount } from "../src/lyrics.js";
+import { LyricsPanel } from "./lyrics-panel.js";
 
 const $ = (id) => document.getElementById(id);
 const phone = document.documentElement.dataset.layout === "phone";
@@ -149,6 +151,10 @@ const app = {
   // title: the song's name); as last saved.
   credits: readCredits(null),
   creditsSaved: readCredits(null),
+  // The lyrics of the song (3.9.0, src/lyrics.js: a value, a new one at each
+  // change), null without; as last saved.
+  lyrics: null,
+  lyricsSaved: null,
   // The files of the stems and of the Original Track in the project (2.13),
   // to take out of it those deleted with ✕: key -> {member, info, crc,
   // inFile, data (the file's bytes, kept while an undo may bring back a
@@ -208,7 +214,8 @@ const sourcesDirty = () => !!player.song && player.tracks.some((t) => !!t.source
 const tracksDirty = () => (!!recording && recording.dirty) || clipsDirty() || baseDirty() || namesDirty() || sourcesDirty();
 // The details of the chord chart as the song's file has them (2.16), or not.
 const creditsDirty = () => !!player.song && !sameCredits(app.credits, app.creditsSaved);
-const songDirty = () => !!player.song && (editor.dirty || retitled() || creditsDirty() || tracksDirty() || unsavedNew());
+const lyricsDirty = () => !!player.song && !sameLyrics(app.lyrics, app.lyricsSaved);
+const songDirty = () => !!player.song && (editor.dirty || retitled() || creditsDirty() || lyricsDirty() || tracksDirty() || unsavedNew());
 // The song has audio of its own (an empty project has only its takes, if any).
 const ownAudio = () => player.tracks.some((t) => !t.take);
 
@@ -381,6 +388,10 @@ async function discardEdits() {
     app.credits = { ...app.creditsSaved };
     renderCredits(true);
   }
+  if (lyricsDirty()) {
+    app.lyrics = app.lyricsSaved;
+    renderLyrics();
+  }
   if (recording.dirty) await recording.revert();
   if (baseChanged()) await revertBase();
   // The clips and the names of the tracks as the file has them (the takes
@@ -439,6 +450,8 @@ function rememberSettings() {
       names: namesDirty() ? Object.fromEntries(player.tracks.filter((t) => t.name).map((t) => [t.key, t.name])) : null,
       // The details of the chord chart, if they are not the file's (2.16).
       credits: creditsDirty() ? { ...app.credits } : null,
+      // The lyrics, if they are not the file's (3.9.0; value null: none).
+      lyrics: lyricsDirty() ? { value: lyricsFields(app.lyrics) } : null,
       chordsKey: app.chordsKey,
     });
   }
@@ -501,6 +514,7 @@ function songState() {
     analysisInFile: app.analysisInFile,
     title: song.title,
     credits: { ...app.credits },
+    lyrics: app.lyrics,
     tracks: player.tracks.map((t) => ({ key: t.key, on: t.on, gain: t.gain, sync: t.take ? t.take.syncMs : null, clips: t.clips, name: t.name || null, sourceOnly: !!t.sourceOnly })),
     takesDirty: recording.dirty,
     rate: player.rate,
@@ -556,6 +570,7 @@ function stateChanges(a, b) {
   if (a.analysis !== b.analysis) out.push("analysis");
   if (a.title !== b.title) out.push("title");
   if (!sameCredits(a.credits, b.credits)) out.push("credits");
+  if (!sameLyrics(a.lyrics, b.lyrics)) out.push("lyrics");
   const keysA = a.tracks.map((t) => t.key);
   const keysB = b.tracks.map((t) => t.key);
   const inA = new Set(keysA);
@@ -615,6 +630,10 @@ async function restoreState(s, fields) {
     app.credits = { ...s.credits };
     renderCredits(true);
   }
+  if (has("lyrics")) {
+    app.lyrics = s.lyrics;
+    renderLyrics();
+  }
   // The takes that leave the song or come back first; then the order of the
   // tracks, their switches, volumes and Syncs.
   const back = has("takes") ? await recording.restore(s.tracks) : [];
@@ -666,6 +685,7 @@ function clipsAreSaved() {
   app.namesSaved = new Map(player.tracks.map((t) => [t.key, t.name || null]));
   app.sourcesSaved = new Set(player.tracks.filter((t) => t.sourceOnly).map((t) => t.key));
   app.creditsSaved = { ...app.credits };
+  app.lyricsSaved = app.lyrics;
 }
 
 // The takes kept for undo that no step can bring back any more leave memory.
@@ -737,6 +757,7 @@ function stepLabel(fields, a, b) {
   if (has("analysis")) return tr("the tempo and chord detection");
   if (has("title")) return tr("the name of the project");
   if (has("credits")) return tr("the details of the song");
+  if (has("lyrics")) return tr("the lyrics");
   const sync = named("sync:");
   if (sync) return tr("the Sync of {take}", { take: title(sync.slice(5)) });
   if (has("order")) return tr("the order of the tracks");
@@ -830,6 +851,7 @@ async function openSong(file, origin) {
     // fields still empty, what its audio file says of it: the song's own, not
     // a change.
     app.credits = withTags(readDetails(song.manifest), song);
+    app.lyrics = readLyrics(song.manifest);
     clipsAreSaved();
     // The details typed since the song was last saved (kept before 3.0:
     // without those of the recording, the song's then).
@@ -840,6 +862,8 @@ async function openSong(file, origin) {
     }
     // The names given to the tracks since the song was last saved.
     if (saved && saved.names && typeof saved.names === "object") for (const t of player.tracks) player.setTrackName(t.key, trackNameOf(saved.names[t.key]));
+    // The lyrics changed since the song was last saved (3.9.0).
+    if (saved && saved.lyrics && typeof saved.lyrics === "object" && "value" in saved.lyrics) app.lyrics = lyricsFrom(saved.lyrics.value);
     app.baseFiles = baseFilesOf(song);
     app.baseKept = baseNow();
     // The name the file gives, and a new one not saved in it yet.
@@ -864,7 +888,7 @@ async function openSong(file, origin) {
     showView("player");
     renderPlayer(saved && saved.view);
     renderCredits(true);
-    renderChartLyrics();
+    renderLyrics();
     if (sectionMenu) sectionMenu.close();
     editor.songOpened({ differs: !!edits, built: !!(edits && edits.built), dirty: !!(saved && saved.dirty) });
     steps.reset(); // undo goes back as far as the song as it opened
@@ -3034,14 +3058,56 @@ const chartOption = (k) => {
   }
 };
 // The words of the song open for the chart (Map bar -> Map slot -> the words
-// starting there), or null: the app has none yet; they come with the lyrics
-// (the test page of lab/ writes them in its chart already).
-const chartLyrics = () => null;
+// starting there, src/lyrics.js chartWords()), or null: no lyrics placed on
+// its bars (3.9.0: the Lyrics tab).
+const chartLyrics = () => (player.song ? chartWords(app.lyrics, app.grid) : null);
 // Lyrics can be ticked only when the song has words.
+// (Cheap: as the page is updated, the bars found after the lyrics too.)
 const renderChartLyrics = () => {
   const box = $("chart-lyrics");
-  if (box) box.disabled = !chartLyrics();
+  const off = !(player.song && app.lyrics && app.grid.bars.length && placedCount(app.lyrics));
+  if (box && box.disabled !== off) box.disabled = off;
 };
+
+// ----- the lyrics (3.9.0) -----------------------------------------------------------------
+//
+// The Lyrics tab (app/lyrics-panel.js): the words of the song lit as it
+// plays; on a computer, pasted, aligned on the Vocals track by Whisper and
+// corrected by hand. Each change is a step to undo and a change to save,
+// kept in this browser until it is saved in the project (music.lyrics,
+// src/lyrics.js). The phone shows the tab only for a song with lyrics.
+
+let lyricsPanel = null;
+
+// The song's lyrics now (null: none), a step.
+function setLyrics(lyrics) {
+  if (!player.song || sameLyrics(lyrics, app.lyrics)) return;
+  app.lyrics = lyrics;
+  rememberSettings();
+  steps.note();
+  renderLyrics();
+}
+
+function renderLyrics() {
+  renderChartLyrics();
+  if (lyricsPanel) lyricsPanel.render();
+  scheduleUi();
+}
+
+function wireLyrics() {
+  lyricsPanel = new LyricsPanel({
+    phone,
+    player,
+    grid: () => app.grid,
+    lyrics: () => app.lyrics,
+    set: setLyrics,
+    seek: (t) => {
+      if (player.song && !player.recording) player.seek(t);
+    },
+    open: () => !!ribbon && ribbon.current === "lyrics",
+    busy: scheduleUi,
+  });
+}
 
 function wireChart() {
   chartField = numberField({
@@ -3218,7 +3284,7 @@ const shownTitle = () => app.credits.title || (player.song && player.song.title)
 // The analysis of the song open, as the file (and the community) have it.
 function analysisData() {
   const title = shownTitle();
-  return analysisJson({ details: { ...app.credits, title }, duration: player.song.duration, grid: app.grid, app: `EUTERIA Web ${VERSION}`.trim() });
+  return analysisJson({ details: { ...app.credits, title }, duration: player.song.duration, grid: app.grid, app: `EUTERIA Web ${VERSION}`.trim(), lyrics: app.lyrics });
 }
 
 // The details being typed count.
@@ -3306,17 +3372,22 @@ function pasteAnalysis(shared, title) {
     return false;
   }
   editor.imported(made.grid, made.built);
+  // 3.9.0: its lyrics, on the song's bars as its chords (in their place,
+  // those the song had: Undo brings them back).
+  const words = shared.lyrics ? pasteLyrics(shared.lyrics, app.grid, { bars: made.barsMoved }) : null;
+  if (words) setLyrics(words);
   for (const k of DETAIL_FIELDS) if (shared.details[k] && !app.credits[k]) setCredit(k, shared.details[k], { pair: false });
   const both = paired(app.credits);
   if (both.composer !== app.credits.composer) setCredit("composer", both.composer, { pair: false });
   if (both.performer !== app.credits.performer) setCredit("performer", both.performer, { pair: false });
   steps.flush(); // the import, a step of its own: the arrows go on in it
-  app.paste = { song, base: made.base, bars: 0, beats: 0, grid: app.grid, depth: steps.undos.length, title };
+  app.paste = { song, base: made.base, bars: 0, beats: 0, grid: app.grid, depth: steps.undos.length, title, lyrics: words ? shared.lyrics : null, barsMoved: made.barsMoved, lyricsSet: app.lyrics };
   const parts = [had ? tr("Chords and sections of {title} pasted onto the bars of this song.", { title }) : tr("Analysis of {title} imported with its bars: check that they fall on your recording.", { title })];
   if (made.tempo === "double") parts.push(tr("Your bars are at twice its tempo: halve them (÷2, Tempo and key) and import it again."));
   else if (made.tempo === "half") parts.push(tr("Your bars are at half its tempo: double them (×2, Tempo and key) and import it again."));
   else if (made.tempo === "other") parts.push(tr("Your bars are at another tempo than its own: check them."));
   if (made.meter) parts.push(tr("It is in {meter}, this song in {mine}.", { meter: made.meter, mine: app.grid.meter }));
+  if (words) parts.push(tr("Its lyrics came with it (Lyrics)."));
   parts.push(tr("If they do not fall in place, move them with the arrows (Import). Undo takes the import away."));
   notice(parts.join(" "), made.tempo || made.meter ? "" : "ok", 15000);
   countEvent("analysis-imported");
@@ -3339,10 +3410,17 @@ function shiftImport(bars, beats) {
   const g = app.grid;
   const { chords, sections } = shiftPaste(p.base, p, g.bars.length, g.parts && g.parts.length ? (i) => barMeter(g, i) : g.meter);
   const said = shiftSaid(p);
-  const apply = () => editor.shifted(chords, sections, said);
+  // Its lyrics (3.9.0) with the chords, while they are as the import (or
+  // its arrows) left them.
+  const words = p.lyrics && sameLyrics(app.lyrics, p.lyricsSet) ? pasteLyrics(p.lyrics, g, { bars: p.barsMoved + p.bars, beats: p.beats }) : null;
+  const apply = () => {
+    editor.shifted(chords, sections, said);
+    if (words) setLyrics(words);
+  };
   if (steps.undos.length === p.depth) steps.extend(apply);
   else apply();
   p.grid = app.grid;
+  if (words) p.lyricsSet = app.lyrics;
   scheduleUi();
 }
 
@@ -3405,6 +3483,7 @@ function practiceState() {
     chordsKey: app.chordsKey,
     tracks: player.tracks.map((t) => ({ key: t.key, on: t.on, gain: t.gain, clips: clipsToManifest(t.clips, sr), name: t.name || null, sourceOnly: !!t.sourceOnly })),
     credits: { ...app.credits },
+    lyrics: app.lyrics,
   };
 }
 
@@ -4448,6 +4527,8 @@ function updateUi() {
     app.timeline.setLoop(player.loop);
     app.timeline.setPosition(player.position, player.playing);
   }
+  if (lyricsPanel) lyricsPanel.render(); // the line sung lit (3.9.0)
+  renderChartLyrics();
   // The grid shown or hidden: the eye beside Bars and chords.
   const hasGrid = !!(song && app.grid.bars.length);
   // While the tempo is being found, the grid waits for it.
@@ -4646,7 +4727,7 @@ function updateUi() {
     ? ""
     : !app.grid.bars.length
       ? tr("This song has no bars yet: the analysis is made of them.")
-      : tr("Publish the analysis of this song in the community: its bars, sections and chords and its details, never its audio. It needs the composer and who transcribed it (Song).");
+      : tr("Publish the analysis of this song in the community: its bars, sections and chords, its lyrics and its details, never its audio. It needs the composer and who transcribed it (Song).");
   if (publish.title !== publishTip) publish.title = publishTip;
   // The arrows of the import (3.2): while what it pasted is as it left it.
   const shifting = pasteActive();
@@ -4669,7 +4750,9 @@ function updateUi() {
       ? tr("Changes to the bars and chords, and to the tracks, not saved yet.")
       : editor.dirty
         ? tr("Changes to the bars and chords not saved yet.")
-        : tr("Changes to the tracks not saved yet.");
+        : tracksDirty()
+          ? tr("Changes to the tracks not saved yet.")
+          : tr("Changes not saved yet."); // the name, the details, the lyrics (3.9.0)
   const statusText = m ? m.text : dirtyText;
   if (status.textContent !== statusText) status.textContent = statusText;
   const statusClass = `status ${m ? m.kind : dirtyText ? "dirty" : ""}`.trim();
@@ -4691,14 +4774,18 @@ function updateUi() {
 // ----- the ribbon: the tabs of the song's tools ------------------------------------------
 //
 // Over the song's name (app/ribbon.js): Song analysis, Tempo and key,
-// Metronome, Recording, File export and sharing. Each tab says what its
-// panel is doing: the tempo and the key changed, the metronome on, a take
-// being recorded, a detection, a separation or an export running.
+// Metronome, Lyrics (3.9.0), Recording, File export and sharing. Each tab
+// says what its panel is doing: the tempo and the key changed, the
+// metronome on, a take being recorded, a detection, a separation, an
+// alignment of the lyrics or an export running.
 
 function renderRibbon() {
   if (!ribbon) return;
-  ribbon.sync();
   const song = player.song;
+  // The phone: Lyrics for a song with lyrics only (3.9.0).
+  const noLyrics = phone && !(song && app.lyrics);
+  if ($("lyrics-card").hidden !== noLyrics) $("lyrics-card").hidden = noLyrics;
+  ribbon.sync();
   const badge = (tab, text, dot = "") => {
     const el = $(`tab-${tab}`).querySelector(".rtab-badge");
     const hide = !text && !dot;
@@ -4718,6 +4805,7 @@ function renderRibbon() {
   badge("metro", "", song && metro.on ? "on" : "");
   badge("record", "", player.recording ? "rec" : "");
   badge("export", "", player.busy === "exporting" ? "busy" : "");
+  badge("lyrics", "", lyricsPanel && lyricsPanel.busy ? "busy" : "");
   // The bars and the chords hidden: a closed eye (a computer).
   if (!phone) badge("bars", "", song && app.grid.bars.length && !app.gridVisible ? "eye-off" : "");
   fitTabs();
@@ -4807,6 +4895,7 @@ function wire() {
   // The tools of the song (the ribbon); Keys; the MP3 files exported. A click
   // elsewhere closes the small windows, as Escape does.
   ribbon = new Ribbon({ tabs: $("ribbon-tabs"), panels: $("ribbon"), remember: !phone, onchange: scheduleUi });
+  wireLyrics();
   $("keys-btn").addEventListener("click", () => showKeys($("keys-pop").hidden));
   $("exports-toggle").addEventListener("click", () => showExports(!$("exports-pop").classList.contains("open")));
   document.addEventListener(
@@ -5194,6 +5283,7 @@ function relabel() {
   app.timeline.relabel();
   editor.relabel();
   recording.relabel();
+  if (lyricsPanel) lyricsPanel.relabel();
   renderLibrary();
   renderRecent();
   paintExportStatus();
@@ -5352,6 +5442,9 @@ window.euteria = {
   },
   get ribbon() {
     return ribbon;
+  },
+  get lyricsPanel() {
+    return lyricsPanel;
   },
   steps,
   metro,

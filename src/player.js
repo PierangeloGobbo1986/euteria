@@ -566,6 +566,33 @@ export class Player {
     return meter.result();
   }
 
+  // The audio of track `key` as one channel at `rate` Hz, from the song's
+  // start (3.9.0: the voice the lyrics are lined up with, src/lyrics.js):
+  // copied from the audio thread a few seconds at a time, the song playing
+  // on, then resampled. null without the track, or with it gone meanwhile.
+  async trackMono(key, rate) {
+    const t = this.track(key);
+    if (!t || !this.engine || !t.length) return null;
+    const sr = this.context.sampleRate;
+    const start = Math.max(0, Math.round(t.start || 0));
+    const buffer = new AudioBuffer({ length: start + t.length, numberOfChannels: 1, sampleRate: sr });
+    const mono = buffer.getChannelData(0);
+    const piece = Math.round(TUNING_PIECE_SECONDS * sr);
+    for (let at = 0; at < t.length; at += piece) {
+      const end = Math.min(t.length, at + piece);
+      const channels = await this.engine.copyTrack(key, at, end);
+      if (!channels || !channels.length || this.track(key) !== t) return null;
+      const k = 1 / (32768 * channels.length);
+      for (const c of channels) for (let i = 0; i < c.length; i++) mono[start + at + i] += c[i] * k;
+    }
+    const off = new OfflineAudioContext(1, Math.max(1, Math.ceil((buffer.length / sr) * rate)), rate);
+    const src = off.createBufferSource();
+    src.buffer = buffer;
+    src.connect(off.destination);
+    src.start();
+    return (await off.startRendering()).getChannelData(0);
+  }
+
   // ----- takes -------------------------------------------------------------------
 
   // track: {key, title, channels (Int16Array[], handed to the audio thread),

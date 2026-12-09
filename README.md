@@ -20,8 +20,11 @@ its recording first (3.0), then the analysis of a song (its bars, sections and c
 exported and imported on its own, lined up with the listener's own copy, then the
 community itself. **3.8.0** (December 2026): the chord chart with repeats only inside a
 section, where they save a line, its lines as MuseScore 4 keeps them, and the words of the
-song under it (*Lyrics*). 3.7.0 stays in the branch `v3.7.0`, to go back to if need be;
-version 2 is no longer kept (December 2026).
+song under it (*Lyrics*). **3.9.0** (December 2026): the *Lyrics* tab: the words of the song
+pasted, placed on the recording by Whisper in the browser, corrected by hand, lit as the song
+plays (on the smartphone too), saved with the song, shared in the community and written in the
+chart. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
+kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
 - Lyrics test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
@@ -58,8 +61,9 @@ open, the keys of the player do nothing and the page under it stays still.
   right), play, stop, −5 s, +5 s,
   the loop, Record and the position join the bar at the top, with *Library* and *Save*:
   one banner that stays in view as the page scrolls. At its foot are the tabs of the song's
-  tools (2.12), as icons with a short name: *Analysis*, *Tempo*, *Metronome*, *Record* and
-  *Export*. A tap brings up the panel of a tab from the bottom of the screen, under the
+  tools (2.12), as icons with a short name: *Analysis*, *Tempo*, *Metronome*, *Lyrics* (3.9.0,
+  for a song with lyrics), *Record* and *Export*, in one row. A tap brings up the panel of a
+  tab from the bottom of the screen, under the
   banner; its ✕, or its tab again, takes it down, and so does another song opened. Under
   the banner come the card of the timeline and the tracks. Deleting a song frees the space of the app's copy; the file it was added from
   (in Files, in a chat) is not touched, as a web app cannot reach it.
@@ -73,8 +77,8 @@ open, the keys of the player do nothing and the page under it stays still.
   top (its tracks and length on the same line, *Undo* and *Redo* at the right end of it; a
   click on the name renames the project, see Saving). Over the name are the tabs of the
   song's tools (2.12), as the ribbon of a word processor: *Song analysis*, *Tempo and
-  key*, *Metronome*, *Bars and chords*, *Tracks*, *Recording*, *File export and sharing*
-  and *Help* (2.14; in this order since 2.20). A click opens the panel of a tab
+  key*, *Metronome*, *Bars and chords*, *Tracks*, *Lyrics* (3.9.0), *Recording*, *File export
+  and sharing* and *Help* (2.14; in this order since 2.20). A click opens the panel of a tab
   under the transport, a click again closes it; one at a time, and the one open stays open
   from one visit to the next (in that browser). Each panel is one band, as high as the
   others: its groups side by side with their names over them, the numbers small, with ▲▼
@@ -85,7 +89,7 @@ open, the keys of the player do nothing and the page under it stays still.
   their panels are doing: the tempo, the key and its fine tuning changed (*80% · +2st · −23c*,
   in semitones and cents), bars
   and chords hidden (a closed eye), the metronome on, a take being recorded, a detection, a
-  separation (its percentage) or an export running. *Shortcuts*, at the right of the tabs
+  separation (its percentage), an alignment of the lyrics or an export running. *Shortcuts*, at the right of the tabs
   (2.14, *Keys* before), shows in a small window the keys and what the mouse does in the
   timeline, in two lists (Escape, or a click elsewhere, closes it); how to edit the chords
   and the clips is beside their tools, in their tabs, and nothing is said twice. At the top
@@ -365,7 +369,9 @@ layout or style is given, so MuseScore keeps its own; the details of the recordi
 written in it. Each detail typed is a change to save and one step to undo, kept in the
 browser until it is saved in the project (`music.chart_credits`, `music.recording`).
 
-The words of the song (the lyrics, 3.8.0; used today by the lyrics test page, `lab/`):
+The words of the song (3.8.0; since 3.9.0 those of the *Lyrics* tab, below:
+`src/lyrics.js` `chartWords()`, each word on the beat it starts on, a word sung a fifth of a
+beat early or less on that beat, two on one beat together):
 `chartXml({ lyrics })`, a map of bar to beat to the words starting there, writes each word
 under the slash of its beat (`<lyric>`). A section folded has the words of each time one line
 under the other, *1.* and *2.* before the first word of each, as a songbook writes its verses
@@ -373,9 +379,54 @@ under the other, *1.* and *2.* before the first word of each, as a songbook writ
 line when it is sung the same each time (a chorus); the words of a second ending go on the
 second line. The words count in the width of the lines (above). *Lyrics* (3.8.0, under
 *Optimize* and *Repeats*, off until ticked, kept in the browser): the words of the song in the
-chart; it can be ticked once the song has words, which come with the lyrics (until then, the
-lyrics test page writes them in its chart, with the options set in the app). Without words,
-or with none sung, the chart is the same.
+chart; it can be ticked once the song has lyrics placed on its bars (the lyrics test page
+writes them in its chart too, with the options set in the app). Without words, or with none
+sung, the chart is the same.
+
+**The lyrics** (3.9.0, the tab *Lyrics*, after *Tracks*: `app/lyrics-panel.js`,
+`src/lyrics.js`). On a computer, *Edit text* opens a box for the words of the song, pasted from
+anywhere: a line per line sung, a blank line between verses (the box is open while the song
+has none); *Done* keeps them, and so does leaving the box. *Align* places each word on the
+recording: Whisper (OpenAI, MIT licence) runs in the browser with Transformers.js 3.8.1 (from
+jsDelivr), on the graphics card with WebGPU (Chrome, Edge) or else on the processor, and
+listens to the *Vocals* track (a song not separated has none: *Align* says to separate it
+first). The model chosen beside it, *Whisper small* (about 590 MB with WebGPU, 250 MB on the
+processor) or *Whisper large-v3 turbo* (about 1.5 GB, WebGPU only: it hears better), is
+downloaded from Hugging Face the first time and kept by the browser; nothing of the song leaves
+the computer. The language is found from the words (Italian or English, by their short words),
+or chosen in the menu beside it (English, Italian, Spanish, French, German, Portuguese). How
+the words are placed (two passes: Whisper hears the voice, then reads the words over it; each
+word then on the attack of the voice it starts with) is told under *Lyrics test page*, below:
+the app and the page do it with the same code (`alignLyrics()`). It takes a minute or two for
+a song; the tab shows a dot meanwhile, the panel what Whisper is doing, and *Stop* stops it.
+The lyrics are then a box as wide as the page: the lines under the sections of the song they
+are sung in (by most of their words; before they have times, a gap between verses), each with
+its time and its bar and beat; as the song plays, the line sung is lit and kept in the middle,
+its word in gold, the lines sung already dimmer.
+
+Corrections by hand, on a computer. While the song plays, a click on a line as it starts sets
+its start there, its words moved with it (those without a time spread after it by their
+letters), kept between the lines around it: on the attack of the voice that the click most
+likely meant (the hand comes a little after what it hears: an attack from 0.6 s before the
+click to 0.15 s after it, the likelier the stronger and the nearer to 0.15 s before; without
+one, 0.15 s before the click). Stopped, a click on a word selects it (outlined) and takes the
+song to a second before its line; ‹ › under *Word* move it a beat of the grid earlier or later,
+those under *Line* its whole line (a quarter of a second in a song without beats), never past
+the words or the lines around it (said, when they stop it). A line corrected so is pinned: the
+pin at its left (any line's) pins it or lets it go. *Realign* aligns the lines not pinned again,
+the pinned ones as they are, the words heard out of order with them not trusted, the reading
+of a window of pinned lines alone skipped; Whisper does not listen to the whole song again when
+it already did in this session (the same Vocals track, language and model). *Align* starts
+over (no pins). *Edit text* again: the words still there keep their times (the longest
+sequence of words the two texts share), a word changed takes the time of the one it replaces,
+one added between two others a time just after the one before it, lines added before the first
+or after the last none yet (a click on them as they play, or *Realign*); a line still the same
+keeps its pin. Each change (the words, an alignment, a click, an arrow, a pin, the language) is
+one step to undo, a change to save, kept in the browser until it is saved in the project
+(`music.lyrics`). On the smartphone the tab is there for a song with lyrics: the lines lit as
+the song plays, a tap on a line takes the song to a second before it; nothing to change there.
+The lyrics go with the analysis of the song to the community (below) and into the chart
+(*Lyrics*, above).
 
 **The timeline** shows, from the top: the notes (2.21), the sections, the chords, the bar
 numbers under them (each number in line with its chord), the time scale, then the
@@ -1154,7 +1205,9 @@ used up, a refusal of the rules, a wrong password, Google's window blocked).
 The data, in Cloud Firestore: `analyses/{id}` `{v, title, performer (3.6.0: may be empty,
 with the composer given), composer (3.6.0), album, year, words, titleKey, duration, bpm,
 meter, kind ("record" or "arrangement"), note, analysis (the `.euteria-analysis` as JSON
-text), owner, ownerName (3.6.0: who transcribed it), created, updated, likes}`,
+text: 3.9.0, with the lyrics of the song when it has some, so that the rules did not change;
+the results say *With lyrics* beside those that have them), owner, ownerName (3.6.0: who
+transcribed it), created, updated, likes}`,
 `analyses/{id}/likes/{uid}`, `reports/{id}` `{analysis, by, reason, at}` and `users/{uid}`
 `{name, lastPublish}`. The rules (`firestore.rules`, pasted in the console of Firebase): anyone
 reads the analyses; only someone signed in with an address checked (a Google account always is)
@@ -1172,19 +1225,33 @@ the Firebase driver starts.
 `version` (1), `app`, `created`, `details` (those given of the details of the song, the
 title always), `duration` (seconds), `music` (as `manifest.music` has them: `bpm`,
 `time_signature`, `first_beat`, `beats`, `bars`, `bar_number_offset`, `chords`,
-`sections`, and since 3.4.0 `grid_parts` for a grid in parts; never `notes`). A grid in
+`sections`, and since 3.4.0 `grid_parts` for a grid in parts; never `notes`), and since
+3.9.0 `lyrics` when the song has some: `{version, text, language, bars}`, where each word
+starts in the bars of its grid (the bar's index and how far into it, 12.5 the middle of the
+13th; under 0 before the first bar; `times`, in seconds, for a song without bars), so that
+another recording, with its own times, takes them on its own bars: imported, they are pasted
+from the same bar as the chords (`pasteShared()` says how far its bars moved), in place of the
+song's own (*Undo* brings those back), and the arrows of the import move them with the chords,
+a bar or a beat of the chords at a time, while nothing else changed them. The version stays 1:
+an older EUTERIA reads the rest and leaves them. A grid in
 parts imported into a song without bars comes with its parts. A file of 3.1 also has a `fingerprint` of the recording,
 left unread since 3.2. A file of a newer version is refused, with the advice to update
 the app.
+- **The lyrics** (3.9.0): `music.lyrics` `{version: 1, text (as pasted), times (where each
+  word of the text starts, seconds to the millisecond, null where none: there once a word
+  has one), fixed (the lines pinned), language (when chosen)}`; the words are those of the
+  text, a line per line, split at the spaces, in order (a word of punctuation alone takes
+  the time of the word after it). Times of another number than the words are dropped.
 - **The fine tuning** (2.18): `practice.transpose_cents`, written by EUTERIA Web when the
   song is moved by some cents (−50 to 50, on top of the key of `transpose_semitones`);
   without it, none. The song's own tuning, measured, is not saved: it is measured again.
 
 ## Lyrics test page (`lab/`)
 
-The app does not link to it. It tries on real songs, before the lyrics come into the app
-(3.8), how well the lyrics pasted can be placed on the recording. On a computer, in Chrome
-or Edge.
+The app does not link to it. It tried on real songs, before the lyrics came into the app
+(3.9.0, the *Lyrics* tab, above), how well the lyrics pasted can be placed on the recording,
+and it still shows what each pass found, which the app does not. On a computer, in Chrome or
+Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
 
 1. **Song**: an EUTERIA project, its Vocals track by default (any other track, or an audio
    file, without bars).
@@ -1250,11 +1317,12 @@ or Edge.
    MuseScore, with the options set in the app in the same browser (bars per line, Optimize,
    Repeats), and each word under the beat it starts on (`src/musicxml.js`, below).
 
-Code: `lab/lyrics-align.js` (pure functions: the lyrics, the lining up, the singing, the
-windows, the times kept, the attacks of the voice, the section of each line), `lab/whisper-engine.js`
-(Transformers.js), `lab/lyrics-lab.js` (the page). Checked with a stand-in for Whisper (a
-project of tone bursts where invented words are sung, its two verses one repeat in the
-chart): the real model runs only in the browser.
+Code: `src/lyrics-align.js` (pure functions: the lyrics, the lining up, the singing, the
+windows, the times kept, the attacks of the voice, the section of each line),
+`src/whisper-engine.js` (Transformers.js), both in `lab/` until 3.9.0; `src/lyrics.js` (the
+two passes and the times kept, `alignLyrics()`, with the lines pinned of the app's *Realign*),
+`lab/lyrics-lab.js` (the page). Checked with a stand-in for Whisper (a project of tone bursts
+where invented words are sung): the real model runs only in the browser.
 
 The Phase 0 test page that was at this address (the checks of a device, the sync tests, the
 speed of the separation) was removed in December 2026; it stays in the history of the
@@ -1705,7 +1773,8 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
 
 - `index.html`, `app/`: the app (page, styles, `app.js`, the timeline in `timeline.js`,
   the editor of the grid and the chords in `editor.js`, undo and redo in `history.js`,
-  the tabs of the song's tools (the ribbon) in `ribbon.js`
+  the tabs of the song's tools (the ribbon) in `ribbon.js`, the *Lyrics* tab in
+  `lyrics-panel.js`
   (the clips of the tracks are edited in `timeline.js` and `app.js`),
   the separation in `separate.js`,
   the tempo and chord detection, on request, in `detect.js`,
@@ -1714,14 +1783,14 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
   visit counter in `counter.js`, the app's icons); `version.js`, the version of the app;
   `manifest.webmanifest` and `sw.js` (service worker) make it installable and usable
   offline.
-- `lab/`: the lyrics test page (`lyrics-lab.js`, `lyrics-align.js`, `whisper-engine.js`).
+- `lab/`: the lyrics test page (`lyrics-lab.js`).
 - `src/`: shared code: project files (`zip.js`, `project.js`; written by `zipwrite.js`
   and `manifest.js`), the alignment of the Original Track (`align.js`), the audio engine
   (`engine*.js`), the player (`player.js`), the export worker (`render-worker.js`), the
   library (`library.js`, `library-worker.js`), recent files (`recent.js`), per-song
   settings (`settings.js`), the grid and chords of a project, and their editing
   (`grid.js`), the clips of the tracks (`clips.js`), chord names read and transposed (`chordnames.js`), the chord chart in
-  MusicXML (`musicxml.js`) and the width of its lines in MuseScore 4 (`chartfit.js`), what an audio file says of itself in its tags (`tags.js`), the analysis shared on its own, pasted onto the song's bars and moved by the arrows (`shared.js`), the tuning of a song measured (`tuning.js`), the metronome's
+  MusicXML (`musicxml.js`) and the width of its lines in MuseScore 4 (`chartfit.js`), what an audio file says of itself in its tags (`tags.js`), the analysis shared on its own, pasted onto the song's bars and moved by the arrows (`shared.js`), the lyrics, placed on the recording by Whisper (`lyrics.js`, `lyrics-align.js`, `whisper-engine.js`), the tuning of a song measured (`tuning.js`), the metronome's
   settings and clicks (`metronome.js`), waveform envelopes (`peaks.js`), the recording of takes (`recorder.js`)
   and their level (`level.js`),
   the separation (`separation.js`, `separate-worker.js`, `stft.js`, `resample.js`,
@@ -1778,7 +1847,8 @@ app writes (the stems in a project, the MP3 exports) stay as EUTERIA (Python) gi
   searching it (only when asked), importing, publishing (open to everyone, with a sign-in:
   Google, or email and password), as on the record or as an arrangement; likes and reports.
   The grid in parts, for live recordings, and the detection of tempo and chords from the
-  playhead (3.4). Then band features.
+  playhead (3.4). The lyrics, aligned on the voice and shared with the analysis (3.9). Then
+  band features.
 
 ## Licence
 

@@ -1,9 +1,10 @@
 // EUTERIA lab: the test page of the lyrics (before 3.8). A project's voice
 // track and the lyrics pasted: Whisper hears the voice, the lyrics are lined
 // up with what it heard (pass 1), then it reads the lyrics themselves over the
-// voice (pass 2); the times kept from the two (lab/lyrics-align.js
+// voice (pass 2); the times kept from the two (src/lyrics-align.js
 // finalTimes), each moved to the attack of the voice it starts with
-// (snapToAttacks), are the result. The lines light up as the song plays, under the
+// (snapToAttacks), are the result: src/lyrics.js alignLyrics(), as the app
+// aligns them (3.9.0, the Lyrics tab). The lines light up as the song plays, under the
 // sections of the project they are sung in, each line is judged right or
 // wrong, and a report (times and counts, no audio) is downloaded. The chord
 // chart of the app (its options as set in the app, in this browser) with the
@@ -11,21 +12,17 @@
 
 import { openZip } from "../src/zip.js";
 import { checkAlignment } from "../src/project.js";
-import { readGrid, barAt, barNumber, slotTimes, barLength } from "../src/grid.js";
+import { readGrid, barNumber } from "../src/grid.js";
 import { chartXml, readCredits } from "../src/musicxml.js";
 import { sectionTitles } from "../src/sections.js";
 import { tr } from "../src/i18n.js";
-import { RATE, parseLyrics, wordKey, alignWords, activity, placeWords, hearingWindows, readingWindows, readingText, finalTimes, voiceAttacks, snapToAttacks, lineSections, guessLanguage, sungBefore } from "./lyrics-align.js";
-import { MODELS, loadEngine, kindFor } from "./whisper-engine.js";
+import { RATE, lineSections, guessLanguage } from "../src/lyrics-align.js";
+import { makeLyrics, voiceOf, alignLyrics, beatOf as beatOfGrid } from "../src/lyrics.js";
+import { MODELS, loadEngine, kindFor } from "../src/whisper-engine.js";
 
 const $ = (id) => document.getElementById(id);
 const NAMES = { original: "Originale", vocals: "Voce", drums: "Batteria", bass: "Basso", guitar: "Chitarra", piano: "Piano", other: "Altro" };
 const STEMS = ["vocals", "drums", "bass", "guitar", "piano", "other"];
-
-// A word sung a little before a beat (singers do; Whisper's times are often
-// a little early too) is written on that beat: up to this share of the beat
-// before it.
-const AHEAD = 0.2;
 
 // The chord chart as the app writes it (app/app.js exportChart), with the
 // options set there, kept in this browser (the same site).
@@ -171,10 +168,8 @@ async function openSong(file) {
 // ---- running ----
 
 function lyricWords() {
-  const lines = parseLyrics($("lyrics").value);
-  const words = [];
-  lines.forEach((line, l) => line.words.forEach((w, k) => words.push({ line: l, k, text: w.text, key: w.key })));
-  return { lines, words };
+  const lyrics = makeLyrics($("lyrics").value);
+  return lyrics ? { lines: lyrics.lines, words: lyrics.words, lyrics } : { lines: [], words: [], lyrics: null };
 }
 
 function refresh() {
@@ -200,18 +195,14 @@ async function run() {
   stop();
   $("run").disabled = true;
   $("step-result").hidden = true;
-  const times = {};
   const t0 = performance.now();
   try {
     const voiceKey = $("track").value;
     if (!state.voice || state.voice.key !== voiceKey) {
       status("Preparo la traccia…");
       const buffer = await decodeTrack(voiceKey);
-      const samples = await toVoice(buffer);
-      const act = activity(samples);
-      state.voice = { key: voiceKey, samples, act, attacks: voiceAttacks(samples, { act }) };
+      state.voice = { key: voiceKey, ...voiceOf(await toVoice(buffer)) };
     }
-    const { samples, act, attacks } = state.voice;
     const language = $("language").value === "auto" ? guessLanguage($("lyrics").value) : $("language").value;
     const model = $("model").value;
     const cpu = $("cpu").checked;
@@ -230,115 +221,41 @@ async function run() {
       } else if (p.status === "ready") status("Modello pronto.");
       else if (p.status === "initiate" && !files.size) status("Carico il modello…");
     });
-    times.load = (performance.now() - tl) / 1000;
-
-    // Pass 1: what Whisper hears.
-    const t1 = performance.now();
-    const windows1 = hearingWindows(act);
-    const heard = [];
-    for (let k = 0; k < windows1.length; k++) {
-      const w = windows1[k];
-      status(`Passata 1, ascolto: finestra ${k + 1} di ${windows1.length} (${clock(w.from)}–${clock(w.to)})`);
-      const got = await engine.recognize(samples, w.from, w.to, language);
-      w.words = got.length;
-      for (const x of got) {
-        // a word heard where the voice is silent: invented
-        const near = sungBefore(act, x.start + 0.3) - sungBefore(act, x.start - 0.3);
-        if (near > 0) heard.push(x);
-      }
-    }
-    times.pass1 = (performance.now() - t1) / 1000;
-    const keyed = words.map((w, i) => i).filter((i) => words[i].key);
-    const keys = keyed.map((i) => words[i].key);
-    const lineOf = keyed.map((i) => words[i].line);
-    const heardKeyed = heard.map((h) => ({ ...h, key: wordKey(h.text) })).filter((h) => h.key);
-    const { anchors, weak, pairs } = alignWords(keys, heardKeyed.map((h) => h.key));
-    const placed = placeWords(keys, heardKeyed, anchors, act, weak);
-    const p1 = new Float64Array(words.length);
-    const known = new Uint8Array(words.length); // 1 heard, 2 a hint (a word heard otherwise in its place)
-    keyed.forEach((i, k) => {
-      p1[i] = placed.start[k];
-      known[i] = placed.known[k];
+    const load = (performance.now() - tl) / 1000;
+    // The two passes and the times kept (src/lyrics.js alignLyrics(), as the app does).
+    const got = await alignLyrics({
+      lyrics: lyricWords().lyrics,
+      voice: state.voice,
+      engine,
+      duration: song.duration,
+      language,
+      refine: $("refine").checked,
+      onStep: (w) =>
+        status(w.pass === 1 ? `Passata 1, ascolto: finestra ${w.k + 1} di ${w.of} (${clock(w.from)}–${clock(w.to)})` : `Passata 2, lettura: finestra ${w.k + 1} di ${w.of} (${clock(w.from)}–${clock(w.to)})`),
     });
-
-    // Pass 2: Whisper reads the lyrics over the voice, whole lines, a comma
-    // where each ends, the word before the window read first.
-    let read = null; // by word with a key; NaN where not read
-    let unsure = null;
-    let windows2 = [];
-    let refineError = "";
-    if ($("refine").checked && keyed.length) {
-      const t2 = performance.now();
-      try {
-        windows2 = readingWindows(placed.start, keys, lineOf, song.duration);
-        read = new Float64Array(keyed.length).fill(NaN);
-        unsure = new Uint8Array(keyed.length);
-        const lineEnd = (q) => q + 1 >= keyed.length || lineOf[q + 1] !== lineOf[q];
-        for (let k = 0; k < windows2.length; k++) {
-          const w = windows2[k];
-          status(`Passata 2, lettura: finestra ${k + 1} di ${windows2.length} (${clock(w.from)}–${clock(w.to)})`);
-          const list = w.context >= 0 ? [w.context, ...w.words] : w.words;
-          const at = await engine.force(samples, w.from, w.to, language, list.map((q) => readingText(words[keyed[q]].text, lineEnd(q))));
-          const off = w.context >= 0 ? 1 : 0;
-          w.words.forEach((q, j) => {
-            const x = at[j + off];
-            if (Number.isFinite(x) && x >= w.from - 0.05 && x <= w.to + 0.05) read[q] = x;
-          });
-          // The first word of a window without a word before it: pulled to its start.
-          if (!off && w.words.length) unsure[w.words[0]] = 1;
-        }
-      } catch (e) {
-        read = null;
-        refineError = String((e && e.message) || e);
-        console.error(e);
-      }
-      times.pass2 = (performance.now() - t2) / 1000;
-    }
-    // Pass 2 as read (where not read, pass 1), in order; and the times kept.
-    let p2 = null;
-    if (read) {
-      p2 = Float64Array.from(p1);
-      let before = -Infinity;
-      keyed.forEach((i, k) => {
-        if (Number.isFinite(read[k])) p2[i] = read[k];
-        if (p2[i] < before) p2[i] = before;
-        before = p2[i];
-      });
-    }
-    const kept = finalTimes({ lineOf, p1: Float64Array.from(keyed, (i) => p1[i]), known: Uint8Array.from(keyed, (i) => known[i]), p2: read, unsure, act });
-    // Each word on the attack of the voice it starts with.
-    const onVoice = snapToAttacks(kept.time, attacks);
-    const final = Float64Array.from(p1);
-    const how = new Array(words.length).fill("");
-    keyed.forEach((i, k) => {
-      final[i] = onVoice.time[k];
-      how[i] = kept.from[k] + (onVoice.moved[k] ? "+attack" : "");
-    });
-    // Punctuation alone: with the word after it.
-    for (const arr of [p1, p2, final]) {
-      if (!arr) continue;
-      for (let i = words.length - 1; i >= 0; i--) if (!words[i].key) arr[i] = i + 1 < words.length ? arr[i + 1] : arr[i - 1] || 0;
-    }
+    if (got.refineError) console.error(got.refineError);
+    const times = { load, ...got.times };
     times.total = (performance.now() - t0) / 1000;
     state.result = {
       language,
       engine: engine.info,
       lines,
       words,
-      heard,
-      known,
-      matchedPairs: pairs.length,
-      p1,
-      p2,
-      final,
-      how,
-      windows1,
-      windows2,
-      refineError,
+      heard: got.heard.heard,
+      known: got.known,
+      matchedPairs: got.matched,
+      p1: got.p1,
+      p2: got.p2,
+      final: got.final,
+      how: got.how,
+      windows1: got.heard.windows,
+      windows2: got.windows2,
+      refineError: got.refineError,
       times,
-      sung: act.total,
-      attacks: attacks.times.length,
+      sung: state.voice.act.total,
+      attacks: state.voice.attacks.times.length,
     };
+    const { p2, refineError } = got;
     state.marks = { final: new Map(), 1: new Map(), 2: new Map() };
     state.shown = "final";
     $("pass").replaceChildren(...SHOWN.filter(([k]) => k !== "2" || p2).map(([k, label]) => new Option(label, k)));
@@ -371,32 +288,9 @@ function lineStarts() {
   });
 }
 
-// The bar of time t and its beat (the slot a chord may start on, the slash
-// the chart writes for it): { bar, slot }, bar -1 before the first. A time
-// a little before a beat (AHEAD of it) is on that beat.
-function beatOf(t) {
-  const grid = state.song.grid;
-  const bars = grid.bars;
-  if (!bars.length) return { bar: -1, slot: 0 };
-  const bar = barAt(grid, t);
-  if (bar < 0) {
-    const first = slotTimes(grid, 0);
-    const len = (first.length > 1 ? first[1] : bars[0] + barLength(grid, 0)) - first[0];
-    return bars[0] - t <= AHEAD * len ? { bar: 0, slot: 0 } : { bar: -1, slot: 0 };
-  }
-  const at = slotTimes(grid, bar);
-  let slot = 0;
-  for (let k = 1; k < at.length; k++) if (t >= at[k] - 1e-6 && at[k] > at[k - 1]) slot = k;
-  const end = bar + 1 < bars.length ? bars[bar + 1] : bars[bar] + barLength(grid, bar);
-  let k = slot + 1;
-  while (k < at.length && at[k] <= at[slot]) k++; // slots of an irregular bar past its end
-  const next = k < at.length ? at[k] : end;
-  if (next > at[slot] && next - t <= AHEAD * (next - at[slot])) {
-    if (k < at.length) return { bar, slot: k };
-    if (bar + 1 < bars.length) return { bar: bar + 1, slot: 0 };
-  }
-  return { bar, slot };
-}
+// The bar of time t and its beat (src/lyrics.js beatOf(): a time a little
+// before a beat is on that beat).
+const beatOf = (t) => beatOfGrid(state.song.grid, t);
 
 // Bar and beat of time t as the app numbers bars ("b. 12.3"), or "".
 function barBeat(t) {
@@ -686,7 +580,7 @@ function showChartSettings() {
 
 function setup() {
   const model = $("model");
-  model.replaceChildren(...Object.entries(MODELS).map(([k, m]) => new Option(m.name, k)));
+  model.replaceChildren(...Object.entries(MODELS).map(([k, m]) => new Option(tr(m.name), k)));
   $("song-file").addEventListener("change", async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;

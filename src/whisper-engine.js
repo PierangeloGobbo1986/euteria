@@ -1,12 +1,14 @@
-// EUTERIA lab: Whisper in the browser for the test page of the lyrics
-// (Transformers.js 3.8.1 and its ONNX Runtime Web, from jsDelivr; the models
-// from Hugging Face, kept by the browser after the first time). Two things:
-// recognize() hears a window of the voice and says its words and where each
-// starts; force() reads given words over a window and says where each starts.
-// Both from the cross-attention of the decoder (its alignment heads, dynamic
-// time warping): the "_timestamped" exports, which output it.
+// Whisper in the browser (3.9.0, the Lyrics tab; first on the test page of
+// lab/): Transformers.js 3.8.1 and its ONNX Runtime Web, from jsDelivr, the
+// models from Hugging Face, kept by the browser after the first time; loaded
+// only when the lyrics are aligned. Two things: recognize() hears a window
+// of the voice and says its words and where each starts; force() reads
+// given words over a window and says where each starts. Both from the
+// cross-attention of the decoder (its alignment heads, dynamic time
+// warping): the "_timestamped" exports, which output it.
 
 import { RATE } from "./lyrics-align.js";
+import { tr } from "./i18n.js";
 
 const TJS_VERSION = "3.8.1";
 const TJS_URL = `https://cdn.jsdelivr.net/npm/@huggingface/transformers@${TJS_VERSION}/dist/transformers.min.js`;
@@ -19,13 +21,15 @@ const SMALL_GPU = { encoder_model: "fp32", decoder_model_merged: "q4" };
 export const MODELS = {
   small: {
     id: "onnx-community/whisper-small_timestamped",
-    name: "Piccolo (Whisper small)",
+    name: "Small (Whisper small)",
+    label: "Whisper small",
     dtypes: { f16: SMALL_GPU, gpu: SMALL_GPU, cpu: { encoder_model: "q8", decoder_model_merged: "q8" } },
     mb: { f16: 586, gpu: 586, cpu: 249 },
   },
   turbo: {
     id: "onnx-community/whisper-large-v3-turbo_timestamped",
-    name: "Grande (Whisper large-v3 turbo)",
+    name: "Large (Whisper large-v3 turbo)",
+    label: "Whisper large-v3 turbo",
     dtypes: {
       f16: { encoder_model: "fp16", decoder_model_merged: "q4f16" },
       gpu: { encoder_model: "q4", decoder_model_merged: "q4" },
@@ -61,7 +65,7 @@ export async function kindFor(model, cpu = false) {
 export async function loadEngine({ model = "small", cpu = false, onProgress = () => {} } = {}) {
   const spec = MODELS[model];
   const kind = await kindFor(model, cpu);
-  if (!kind) throw new Error("Questo modello richiede la GPU (WebGPU) di Chrome o Edge su computer.");
+  if (!kind) throw new Error(tr("This model needs the GPU (WebGPU) of Chrome or Edge on a computer."));
   const T = await import(TJS_URL);
   T.env.allowLocalModels = false;
   const pipe = await T.pipeline("automatic-speech-recognition", spec.id, {
@@ -76,7 +80,7 @@ export async function loadEngine({ model = "small", cpu = false, onProgress = ()
 
   const head = (language) => {
     const lang = cfg.lang_to_id && cfg.lang_to_id[`<|${language}|>`];
-    if (lang == null) throw new Error(`Lingua non disponibile: ${language}`);
+    if (lang == null) throw new Error(tr("Whisper does not know the language {language}.", { language }));
     return [Number(cfg.decoder_start_token_id), Number(lang), Number(cfg.task_to_id.transcribe), Number(cfg.no_timestamps_token_id)];
   };
 
@@ -137,7 +141,7 @@ export async function loadEngine({ model = "small", cpu = false, onProgress = ()
       firsts.push(ids.length);
       ids.push(...(t.length ? t : [Number(cfg.no_timestamps_token_id)]));
     }
-    if (ids.length > MAX_TOKENS) throw new Error(`Troppe parole in una finestra (${texts.length}).`);
+    if (ids.length > MAX_TOKENS) throw new Error(tr("Too many words in one stretch of the song ({n}).", { n: texts.length }));
     const out = await pipe.model.generate({
       inputs: input_features,
       decoder_input_ids: ids,

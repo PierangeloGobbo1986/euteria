@@ -19,12 +19,16 @@
 // The file: {format: "euteria-analysis", version, app, created, details
 // (those of the song given: src/musicxml.js DETAIL_FIELDS, the title always),
 // duration (s), music (as manifest.music has them, src/grid.js musicFields(),
-// without the notes)}. A file of 3.1 also has a fingerprint of the recording
-// (how its sound rises, 50 times a second), no longer needed: it is left
-// unread.
+// without the notes), lyrics (3.9.0, when the song has some: the text, and
+// where each word starts in the bars of the grid, src/lyrics.js
+// lyricsShared(); pasted with the chords and moved with them by the arrows,
+// pasteLyrics(); an older EUTERIA leaves them unread)}. A file of 3.1 also
+// has a fingerprint of the recording (how its sound rises, 50 times a
+// second), no longer needed: it is left unread.
 
 import { readGrid, musicFields, rebuildGrid, emptyGrid, beatsPerBar, nearestBar, chordsInBars, slotCount } from "./grid.js";
 import { DETAIL_FIELDS, creditOf } from "./musicxml.js";
+import { lyricsShared, sharedLyricsFrom } from "./lyrics.js";
 import { tr } from "./i18n.js";
 
 export const ANALYSIS_EXT = ".euteria-analysis";
@@ -37,13 +41,13 @@ export const isAnalysisFile = (file) => !!file && typeof file.name === "string" 
 const r3 = (t) => Math.round(t * 1000) / 1000;
 
 // The file of an analysis: details (the title always), duration (s), grid
-// (src/grid.js), app (who made it).
-export function analysisJson({ details, duration, grid, app }) {
+// (src/grid.js), app (who made it), lyrics (src/lyrics.js; null: none).
+export function analysisJson({ details, duration, grid, app, lyrics = null }) {
   const music = musicFields(grid);
   delete music.notes;
   const given = {};
   for (const k of DETAIL_FIELDS) if (details && details[k]) given[k] = details[k];
-  return {
+  const out = {
     format: ANALYSIS_FORMAT,
     version: ANALYSIS_VERSION,
     app,
@@ -52,12 +56,14 @@ export function analysisJson({ details, duration, grid, app }) {
     duration: r3(duration),
     music,
   };
+  if (lyrics) out.lyrics = lyricsShared(lyrics, grid);
+  return out;
 }
 
 // An analysis as an object ({format, music…}, as analysisJson() makes it,
 // read from a file or from the community) checked and read: {details,
-// duration, music, app}; an Error with what is wrong, said, when it is not
-// one.
+// duration, music, app, lyrics (src/lyrics.js sharedLyricsFrom(), null:
+// none)}; an Error with what is wrong, said, when it is not one.
 export function analysisFrom(v) {
   if (!v || typeof v !== "object" || v.format !== ANALYSIS_FORMAT || !v.music || typeof v.music !== "object") throw new Error(tr("This file is not an EUTERIA analysis."));
   if (+v.version > ANALYSIS_VERSION) throw new Error(tr("This analysis was made by a newer EUTERIA: update the app to read it."));
@@ -66,7 +72,7 @@ export function analysisFrom(v) {
     const c = creditOf(v.details && v.details[k], k);
     if (c) details[k] = c;
   }
-  return { details, duration: +v.duration > 0 ? +v.duration : null, music: v.music, app: String(v.app || "") };
+  return { details, duration: +v.duration > 0 ? +v.duration : null, music: v.music, app: String(v.app || ""), lyrics: sharedLyricsFrom(v.lyrics) };
 }
 
 // The text of a file read back (analysisFrom()).
@@ -133,12 +139,14 @@ function within(chords, sections, bars) {
 // (true: rebuilt from tempo and anchor; null: as the song had it), base
 // ({chords, sections} as pasted: what shiftPaste() moves), tempo (the song's
 // against the analysis', tempoAgainst()), meter (the analysis' when it is
-// another), empty (no chords nor sections in it)}.
+// another), barsMoved (3.9.0: the bars the analysis' bars moved by, for its
+// lyrics: src/lyrics.js pasteLyrics()), empty (no chords nor sections in
+// it, nor lyrics)}.
 export function pasteShared(shared, current, duration) {
   const src = readGrid({ music: shared.music }, Infinity);
-  const empty = !src.chords.size && !src.sections.length;
+  const empty = !src.chords.size && !src.sections.length && !shared.lyrics;
   if (!current.bars.length) {
-    if (!src.bars.length) return { grid: { ...current, meter: src.meter, bpm: src.bpm }, built: false, base: { chords: new Map(), sections: [] }, tempo: "", meter: "", empty };
+    if (!src.bars.length) return { grid: { ...current, meter: src.meter, bpm: src.bpm }, built: false, base: { chords: new Map(), sections: [] }, tempo: "", meter: "", barsMoved: 0, empty };
     let grid;
     let built = false;
     if (steady(src)) {
@@ -152,7 +160,7 @@ export function pasteShared(shared, current, duration) {
     }
     const base = { chords: grid.chords, sections: grid.sections };
     const fit = within(grid.chords, grid.sections, grid.bars.length);
-    return { grid: { ...grid, ...fit, notes: current.notes || [] }, built, base, tempo: "", meter: "", empty };
+    return { grid: { ...grid, ...fit, notes: current.notes || [] }, built, base, tempo: "", meter: "", barsMoved: 0, empty };
   }
   const first = firstMarked(src);
   const k = first >= 0 && first < src.bars.length ? nearestBar(current.bars, src.bars[first]) - first : 0;
@@ -170,6 +178,7 @@ export function pasteShared(shared, current, duration) {
     base,
     tempo: tempoAgainst(current.bpm, src.bpm),
     meter: src.meter !== current.meter ? src.meter : "",
+    barsMoved: k,
     empty,
   };
 }

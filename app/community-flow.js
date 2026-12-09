@@ -221,7 +221,9 @@ export class CommunityFlow {
     const own = !!(this.user && rec.owner === this.user.uid);
     const length = rec.duration > 0 ? fmtTime(rec.duration) : "";
     const yours = length && mine.duration > 0 ? tr("{length} (yours {mine})", { length, mine: fmtTime(mine.duration) }) : length;
-    const meta = [rec.album, rec.year, yours, rec.kind === "arrangement" ? tr("Arrangement") : tr("As on the record"), rec.bpm ? `${Math.round(rec.bpm)} BPM` : ""].filter(Boolean).join(" · ");
+    // 3.9.0: the analyses that carry the lyrics of the song say so.
+    const lyrical = typeof rec.analysis === "string" && rec.analysis.includes('"lyrics":{');
+    const meta = [rec.album, rec.year, yours, rec.kind === "arrangement" ? tr("Arrangement") : tr("As on the record"), rec.bpm ? `${Math.round(rec.bpm)} BPM` : "", lyrical ? tr("With lyrics") : ""].filter(Boolean).join(" · ");
     const when = rec.updated ? new Intl.DateTimeFormat(lang(), { dateStyle: "medium" }).format(new Date(rec.updated)) : "";
     const by = [tr("Transcribed by {name}", { name: rec.ownerName || "?" }), when].filter(Boolean).join(" · ");
     const liked = this.liked.has(rec.id);

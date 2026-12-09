@@ -13,7 +13,7 @@
  */
 "use strict";
 
-const CACHE = "euteria-app-v70";
+const CACHE = "euteria-app-v71";
 const NETWORK_WAIT_MS = 4000;
 const SHELL = [
   "./",
@@ -29,6 +29,7 @@ const SHELL = [
   "app/editor.js",
   "app/recording.js",
   "app/history.js",
+  "app/lyrics-panel.js",
   "app/ribbon.js",
   "app/sectionmenu.js",
   "app/separate.js",
@@ -60,6 +61,8 @@ const SHELL = [
   "src/level.js",
   "src/library.js",
   "src/library-worker.js",
+  "src/lyrics.js",
+  "src/lyrics-align.js",
   "src/manifest.js",
   "src/melspec.js",
   "src/metronome.js",
@@ -85,6 +88,7 @@ const SHELL = [
   "src/take-sync.js",
   "src/tempo.js",
   "src/tuning.js",
+  "src/whisper-engine.js",
   "src/zip.js",
   "src/zipwrite.js",
   "lib/signalsmith-stretch/signalsmith-module.js",

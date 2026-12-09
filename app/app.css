@@ -706,7 +706,7 @@ button.step-btn .icon { width: 18px; height: 18px; }
 [data-layout=computer] #ribbon .exports-pop #export-actions button { height: 36px; }
 
 /* The phone: icons under the transport; the panel comes up from the bottom. */
-[data-layout=phone] .ribbon-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 648px; margin: 6px auto 0; }
+[data-layout=phone] .ribbon-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 648px; margin: 6px auto 0; }
 [data-layout=phone] .rtab { flex-direction: column; justify-content: center; gap: 2px; padding: 4px 2px 3px; font-size: 11px; font-weight: 600; }
 [data-layout=phone] .rtab::before { content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
 [data-layout=phone] .rtab-name { display: none; }
@@ -1477,3 +1477,39 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .signin-verify p { margin: 0; }
 [data-layout=phone] .community-who .community-user { max-width: 110px; }
 [data-layout=phone] .cres-actions button, [data-layout=phone] .community-body .row button { min-height: 44px; }
+
+/* 3.9.0: the lyrics (app/lyrics-panel.js). The lines of the song, under the sections they are
+   sung in; the line sung lit, its word in gold, those sung already dimmer; kept in the middle as
+   the song plays. A computer: the text box in its place while it is changed, a pin on each line
+   (set by hand: Realign keeps it), the bar and beat it starts on, the word selected outlined. */
+#tab-lyrics { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6h11M3.5 10.5h11M3.5 15h7'/%3E%3Cpath d='M18.5 17V5.5l2.5 1'/%3E%3Cellipse cx='16.6' cy='17.2' rx='2.3' ry='1.7' fill='black' stroke='none' transform='rotate%28-20 16.6 17.2%29'/%3E%3C/svg%3E"); }
+.lyrics-card .lyrics-status { margin: 10px 0 0; }
+.lyrics-text { display: block; width: 100%; min-height: 240px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--border-hi); border-radius: 10px; background: var(--field); color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; box-sizing: border-box; }
+.lyrics-text[hidden] { display: none; }
+.lyrics-view { position: relative; overflow-y: auto; overscroll-behavior: contain; max-height: 44vh; margin: 12px 0 0; padding: 4px 0 8px; }
+.lyrics-view:empty { display: none; }
+.lyrics-part { margin: 14px 0 4px; font-size: 11px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+.lyrics-part:first-child { margin-top: 2px; }
+.lyrics-line { display: flex; align-items: baseline; gap: 10px; padding: 3px 8px; border-radius: 8px; color: var(--muted); font-size: 18px; line-height: 1.4; cursor: pointer; transition: color .2s, background-color .2s; }
+.lyrics-line.stanza { margin-top: 14px; }
+.lyrics-line.past { color: var(--dim); }
+.lyrics-line.lit { color: var(--text); background: rgba(255, 255, 255, .05); }
+.lyrics-line .lw.lit { color: var(--gold); }
+.lyrics-line .lw.sel { outline: 1.5px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.lyrics-words { min-width: 0; }
+.lyrics-when { flex: none; width: 92px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lyrics-pin { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--dim); opacity: .3; }
+.lyrics-pin::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: var(--pin) center / contain no-repeat; mask: var(--pin) center / contain no-repeat; }
+.lyrics-pin:hover:not(:disabled) { opacity: .9; }
+.lyrics-pin:disabled { visibility: hidden; }
+.lyrics-pin[aria-pressed=true] { color: var(--accent); opacity: 1; }
+[data-layout=computer] #ribbon .lyrics-line button.lyrics-pin:not(.rbig):not(.beat) { width: 24px; height: 24px; padding: 0; border-radius: 6px; }
+.lyrics-view { --pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.5h6M10 3.5v5.2L6.5 13h11L14 8.7V3.5' fill='black'/%3E%3Cpath d='M12 13v7.5'/%3E%3C/svg%3E"); }
+.lyrics-line.fixed .lyrics-when { color: var(--accent); }
+.lyrics-moves .mini-label { color: var(--muted); }
+.lyrics-moves .mini-label + button { margin-left: -4px; }
+[data-layout=computer] #ribbon .lyrics-how { max-width: 250px; }
+[data-layout=phone] .lyrics-view { max-height: none; height: calc(var(--app-h, 100vh) * .42); margin: 0; padding: 0 0 12px; }
+[data-layout=phone] .lyrics-line { justify-content: center; text-align: center; font-size: 19px; padding: 4px 6px; }
+[data-layout=phone] .lyrics-part { text-align: center; }
+@media (prefers-reduced-motion: reduce) { .lyrics-line { transition: none; } }

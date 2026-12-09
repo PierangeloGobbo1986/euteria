@@ -1,7 +1,8 @@
-// EUTERIA lab: the lyrics of a song placed on its recording (the test page of
-// the lyrics, before 3.8). Pure functions, no page: the words pasted, the words
-// heard (Whisper, lab/whisper-engine.js) lined up with them, the times of the
-// words not heard, the windows of the two passes, where the voice sings.
+// The lyrics of a song placed on its recording (3.9.0, the Lyrics tab:
+// src/lyrics.js alignLyrics(); first on the test page of lab/). Pure
+// functions, no page: the words pasted, the words heard (Whisper,
+// src/whisper-engine.js) lined up with them, the times of the words not
+// heard, the windows of the two passes, where the voice sings.
 //
 // Pass 1: Whisper hears the voice track window by window (30 s at most, cut
 // where the voice is quiet, the silent ones left out); the words pasted are
@@ -19,14 +20,14 @@
 // a line, not heard, far before the second, brought near it (a note held at
 // the end of the line before took it early).
 
-import { RealFFT, hannWindow } from "../src/stft.js";
+import { RealFFT, hannWindow } from "./stft.js";
 
 export const RATE = 16000; // what Whisper hears
 export const HOP = 0.05; // the frames of the voice's level, s
 const MAX_WORD = 1.2; // s of singing a word not heard takes at most, before the first heard and after the last
 // The singing a word takes, by its letters (before the first word heard and
 // after the last, where nothing else says it).
-const wordSpan = (key) => Math.min(MAX_WORD, 0.15 + 0.07 * key.length);
+export const wordSpan = (key) => Math.min(MAX_WORD, 0.15 + 0.07 * key.length);
 
 // The lyrics pasted: a line per line sung, a blank line between stanzas.
 // lines[k] = { text, stanza, words: [{ text, key }] }; a word of punctuation
@@ -635,9 +636,10 @@ export function voiceAttacks(samples, { rate = RATE, least = 1.5, act = null, ri
 // two songs (Back to Black, Rivers of Babylon): the words moved so land on
 // the eighth notes of the grid far more than Whisper's own times (the
 // concentration of their phase from 0.11 to 0.65, from 0.09 to 0.23).
-// times: the words' times (s). -> { time, moved } (moved 1 where an attack was
-// taken).
-export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu = 0.15, sigma = 0.25, least = 1.5, stay = 1, gap = 0.05 } = {}) {
+// times: the words' times (s); keep (3.9.0): 1 for the words that stay
+// where they are (a line set by hand), the others in order around them.
+// -> { time, moved } (moved 1 where an attack was taken).
+export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu = 0.15, sigma = 0.25, least = 1.5, stay = 1, gap = 0.05, keep = null } = {}) {
   const n = times.length;
   const time = new Float64Array(n);
   const moved = new Uint8Array(n);
@@ -649,6 +651,10 @@ export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu =
     const t = times[i];
     while (k0 < attacks.times.length && attacks.times[k0] < t - before) k0++;
     const list = [{ t, s: stay, q: -1 }];
+    if (keep && keep[i]) {
+      cands.push(list);
+      continue;
+    }
     for (let q = k0; q < attacks.times.length && attacks.times[q] <= t + after; q++) {
       if (attacks.strength[q] < least) continue;
       const d = attacks.times[q] - t;
