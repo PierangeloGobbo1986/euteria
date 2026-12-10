@@ -33,7 +33,13 @@ placed by hand in 3.10.0 stay on their beats; the chart's *Lyrics* ticked for ea
 words. **3.11.0** (December 2026): the bars of the *Lyrics* card as wide as their words, as
 many on a line as fit; a button by its title to read the song as *Text and chords* instead, the
 words in lines with the chords over them and a bar line where each bar starts, as in a song
-book. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
+book. **3.12.0** (December 2026): each word written on the beat it starts in (on the "and" too;
+a word just before a beat, on it), the songs synced before on the beats they showed; *Sync
+lyrics* in place of *Align* and *Realign*, every word placed again from the start; all the
+words alike (none blue); in the card, the words missing written on a beat (a double-click
+there), words copied, cut and pasted in their rhythm; the lyrics a tab of the timeline's card,
+beside *Tracks*; *Text and chords (PDF)* in *File export and sharing*, to print them or save
+them as PDF. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
 kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
@@ -72,12 +78,13 @@ open, the keys of the player do nothing and the page under it stays still.
   the loop, Record and the position join the bar at the top, with *Library* and *Save*:
   one banner that stays in view as the page scrolls. At its foot are the tabs of the song's
   tools (2.12), as icons with a short name: *Analysis*, *Tempo*, *Metronome*, *Record* and
-  *Export*, in one row (3.10.0: the lyrics are read in their card under the tracks, the
-  *Lyrics* tab is on the computer only). A tap brings up the panel of a
+  *Export*, in one row (3.10.0: the lyrics are read in the card, since 3.12.0 in its tab
+  *Lyrics*; the tools' tab *Lyrics* is on the computer only). A tap brings up the panel of a
   tab from the bottom of the screen, under the
   banner; its ✕, or its tab again, takes it down, and so does another song opened. Under
-  the banner come the card of the timeline and the tracks, then, for a song with lyrics, the
-  *Lyrics* card (3.10.0, below). Deleting a song frees the space of the app's copy; the file it was added from
+  the banner comes the card of the timeline and the tracks, for a song with lyrics with the
+  tabs *Tracks* and *Lyrics* over it (3.12.0, below; 3.10.0 to 3.11.0: a *Lyrics* card under
+  it). Deleting a song frees the space of the app's copy; the file it was added from
   (in Files, in a chat) is not touched, as a web app cannot reach it.
 - **Computer layout**: songs are opened from any folder, so the folder where you keep the
   songs you are studying stays the only copy. The Library has a box (2.14) that says a file
@@ -382,10 +389,11 @@ written in it. Each detail typed is a change to save and one step to undo, kept 
 browser until it is saved in the project (`music.chart_credits`, `music.recording`).
 
 The words of the song (3.8.0; since 3.9.0 the song's lyrics, below:
-`src/lyrics.js` `chartWords()`, each word on the beat nearest to it, two on one beat together;
-3.10.1: from half a beat before a beat, on it, so a word sung on the "and" goes on the next
-beat, as a lead sheet writes an anticipation, the "and" of 4 on the next bar's first beat;
-3.8.0 to 3.10.0: from a fifth of a beat before it):
+`src/lyrics.js` `chartWords()`, `beatOf()`; since 3.12.0 each word on the beat it starts in,
+the "and" too, two on one beat together, one that starts a little before a beat on it (`LEAD`,
+0.08 s, at most a third of the beat: sung a hair early); 3.10.1 to 3.11.0: on the beat nearest
+to it, from half a beat before a beat, so a word sung on the "and" went on the next beat, as a
+lead sheet writes an anticipation; 3.8.0 to 3.10.0: from a fifth of a beat before it):
 `chartXml({ lyrics })`, a map of bar to beat to the words starting there, writes each word
 under the slash of its beat (`<lyric>`). A section folded has the words of each time one line
 under the other, *1.* and *2.* before the first word of each, as a songbook writes its verses
@@ -398,15 +406,29 @@ or its words are placed, and stays as chosen for that song (before, off until ti
 the browser). The lyrics test page writes them in its chart too, with the options set in the
 app. Without words, or with none sung, the chart is the same.
 
-**The lyrics** (3.9.0; 3.10.0: the *Lyrics* card under the tracks, `app/lyrics-sheet.js`, and
-the tab *Lyrics*, after *Tracks*, on a computer only, `app/lyrics-panel.js`; `src/lyrics.js`).
+*Text and chords (PDF)* (3.12.0, in the group *Chord chart*: on a computer under *Export for
+MuseScore*, the two half as high, so that the card stays in one row at 1280 px with the fields of
+*Song* 64 px wide at least; on the smartphone after the options of the chart; `printLyrics()` in
+`app/app.js`, `printSheet()` in `app/lyrics-sheet.js`) prints the lyrics as
+*Text and chords* shows them in the card (below), built again apart in `#print-sheet`, under the
+title of the chart, its composer and performer (once when the same), the Directions and
+*Transcribed by: name*: alone on white pages (`@media print` in `app/app.css`: black on white,
+the chords bold over the words, the bar lines grey, a row never split over two pages, the titles
+of the sections kept with their first rows). It opens the browser's print window, where *Save
+as PDF* saves them (the page's title the song's and its performer's meanwhile: the PDF's name).
+On for a song with lyrics; without bars or times, their lines.
+
+**The lyrics** (3.9.0; 3.10.0: shown in a card, `app/lyrics-sheet.js`, under the tracks until
+3.11.0, since 3.12.0 the tab *Lyrics* of the timeline's card; their tools in the tab *Lyrics*,
+after *Tracks*, on a computer only, `app/lyrics-panel.js`; `src/lyrics.js`).
 In the tab, *Edit text* opens in the card a box for the words of the song, pasted from
 anywhere: a line per line sung, a blank line between verses (the box is open while the song
-has none); *Done* keeps them, and so does leaving the box. *Align* places each word on the
-recording: Whisper (OpenAI, MIT licence) runs in the browser with Transformers.js 3.8.1 (from
-jsDelivr), on the graphics card with WebGPU (Chrome, Edge) or else on the processor, and
-listens to the *Vocals* track (a song not separated has none: *Align* says to separate it
-first). The model chosen beside it, *Whisper small* (about 590 MB with WebGPU, 250 MB on the
+has none); *Done* keeps them, and so does leaving the box. *Sync lyrics* (3.12.0; before:
+*Align*) places each word on the recording, every word from the start: Whisper (OpenAI, MIT
+licence) runs in the browser with Transformers.js 3.8.1 (from jsDelivr), on the graphics card
+with WebGPU (Chrome, Edge) or else on the processor, and
+listens to the *Vocals* track (a song not separated has none: *Sync lyrics* says to separate
+it first). The model chosen beside it, *Whisper small* (about 590 MB with WebGPU, 250 MB on the
 processor) or *Whisper large-v3 turbo* (about 1.5 GB, WebGPU only: it hears better), is
 downloaded from Hugging Face the first time and kept by the browser; nothing of the song leaves
 the computer. The language is found from the words (Italian or English, by their short words),
@@ -420,10 +442,17 @@ note that comes, somewhere 25 dB under it, the entry at the start of its rise), 
 put it earlier, in the note held at the end of the line before: the last such entry before the
 second word of its line (a line of one word: the first one a third of a second after the word
 before). It takes a minute or two for a song; the tab shows a dot meanwhile, the panel what
-Whisper is doing, and *Stop* stops it (the card is read-only meanwhile).
+Whisper is doing, and *Stop* stops it (the card is read-only meanwhile); done, the card shows
+the lyrics.
 
-**The Lyrics card** (3.10.0), under the tracks: on a computer while the song has lyrics or the
-tab is open; on the smartphone for a song with lyrics. The song as the chord chart writes it
+**The lyrics in the card** (3.10.0 to 3.11.0: the *Lyrics* card, under the tracks; 3.12.0: a tab
+of the timeline's card, `renderStage()` in `app/app.js`). The tabs *Tracks* and *Lyrics* are over
+the card on a computer while the song has lyrics or the tools' tab *Lyrics* is open, on the
+smartphone for a song with lyrics: *Tracks* shows the timeline and the tracks (the mixer too on
+the smartphone), *Lyrics* the words in their place, the transport staying at the top. The card
+keeps the tab chosen (in the browser, `euteria-stage`); it goes to *Lyrics* when the tools' tab
+*Lyrics* is opened, *Edit text* opens the box or *Sync lyrics* is done, and to *Tracks* when the
+tab *Tracks* or *Bars and chords* is. The song as the chord chart writes it
 (`beatOf()`, `chartWords()`: what the card shows is what the score for MuseScore gets): its
 sections, each starting a row under its name (in the colour of the timeline), their bars side by
 side, a bar line between them. Since 3.11.0 each bar is as wide as its words (each beat at least
@@ -433,14 +462,14 @@ of them, so that the bar lines stayed in line as in a chart, and words far apart
 than the card wraps its words. In each bar its number, the note that starts on it, and its
 beats (the slots a chord may start on: four in 4/4, two in 6/8), a dotted line between them:
 the chord that starts on a beat over it (in the key and the names shown), the words written on
-it under it (the nearest beat to where each starts, above). As the song plays its bar is lit, a
+it under it (the beat each starts in, a word just before a beat on it: above). As the song plays its bar is lit, a
 gold line runs across its beats and the word sung is gold; the card scrolls inside itself (as
 high as the window under the transport) to keep the bar playing in view, but not for three
 seconds after it is scrolled by hand. A song without bars, or lyrics without times yet, shows
 the lines of the words.
 
-*Text and chords* (3.11.0): the button by the card's title shows the song instead as a song
-book or a chord site writes it (*Bars* back; the choice kept in the browser,
+*Text and chords* (3.11.0; beside *Bars* over the words, before 3.12.0 by the card's title)
+shows the song instead as a song book or a chord site writes it (*Bars* back; the choice kept in the browser,
 `euteria-lyrics-view`; on the smartphone too; off while the card shows only the lines). A row
 per line sung (`textRows()` in `app/lyrics-sheet.js`), its words on the left, on the same beats
 as in the bars, each chord over the beat it starts on: over the word sung there, or over a space
@@ -456,37 +485,56 @@ first chord or word) and after the last (up to the last chord). The sections' ti
 first rows (a line's section: that of its first bar line after the pickup); a blank line in the
 text (a new verse) leaves more space. As the song plays the word sung is gold and its bar lit,
 the card keeping its row in view. A click on a word selects it and takes the song to the start
-of its bar, a click on a chord or a bar line to that beat; Shift-click, Alt+← →, double-click
-and Backspace as in the bars; dragging only in the bars, where the beats are seen.
+of its bar, a click on a chord or a bar line to that beat; Shift-click, Alt+← →, double-click,
+copy, cut and paste and Backspace as in the bars; dragging only in the bars, where the beats
+are seen.
 
 Corrections by hand, in the card, on a computer. A click on a word selects it (outlined) and
 takes the song to the start of its bar (playing, it plays on from there); a click on a beat
-takes the song to that beat. Dragged in *Bars* (a ghost of the word follows the pointer, the beat under it
-lit, the card scrolling at its top and bottom edges), a word goes to the beat it is dropped on
-(`shiftWords()`): where the *Vocals* track starts a sound in that beat, before its half (3.10.1;
-the part after it is written on the next beat; its attacks and where it comes in again), else
-at the start of the beat; with the words
-already on that beat (after them, moving later; before them, moving earlier); the words it
-passes over are pushed on, each a beat after the one before it where it was so (on the same
-beat where it shared it), as far as needed, never past the first or the last beat of the song
-(the move cut short there). Shift-click selects the words from the one selected to the one
-clicked: dragging one of them moves them all, as they are. Alt+← → (⌥ on a Mac) move the words
-selected a beat; a double-click writes a word again in its place (Return keeps it, Esc leaves
-it; more words split it, all on its time; none takes it away); Backspace (or Delete) takes the
-words selected away; Esc, or a click elsewhere, lets them go. The words moved, and those pushed,
-are placed by hand: blue, and *Realign* aligns the others again around them, the words heard out
-of order with them not trusted; Whisper does not listen to the whole song again when it already
-did in this session (the same Vocals track, language and model). *Align* starts over (no words
-placed by hand). Words without a time yet are dashed, on the beat of the word before them.
-*Edit text* again: the words still there keep their times (the longest sequence of words the
-two texts share), a word changed takes the time of the one it replaces (placed by hand if it
-was), one added between two others a time just after the one before it, lines added before the
-first or after the last none yet (dashed, or *Realign*). Each change (the words, an alignment, a
-word moved, written again or taken away, the language) is one step to undo, a change to save,
-kept in the browser until it is saved in the project (`music.lyrics`). On the smartphone the
-card is read-only: a tap on a word takes the song to the start of its bar.
-The lyrics go with the analysis of the song to the community (below) and into the chart
-(*Lyrics*, above).
+takes the song to that beat and marks it (outlined, 3.12.0: where words are written and pasted).
+Dragged in *Bars* (a ghost of the word follows the pointer, the beat under it lit, the card
+scrolling at its top and bottom edges), a word goes to the beat it is dropped on
+(`shiftWords()`): where the *Vocals* track starts a sound in that beat (its attacks and where it
+comes in again; since 3.12.0 anywhere in it, up to a little before the next beat; 3.10.1 to
+3.11.0: before its half, the part after it written then on the next beat), else at the start of
+the beat; with the words already on that beat (after them, moving later; before them, moving
+earlier); the words it passes over are pushed on, each a beat after the one before it where it
+was so (on the same beat where it shared it), as far as needed, never past the first or the
+last beat of the song (the move cut short there). Shift-click selects the words from the one
+selected to the one clicked: dragging one of them moves them all, as they are. Alt+← → (⌥ on a
+Mac) move the words selected a beat; a double-click writes a word again in its place (Return
+keeps it, Esc leaves it; more words split it, all on its time; none takes it away); Backspace
+(or Delete) takes the words selected away; Esc, or a click elsewhere, lets them go.
+
+The words missing (3.12.0, `writeWords()`): a double-click where there is no word (an empty beat
+in *Bars*; a space, a chord or a bar line in *Text and chords*) opens a box there; Return, or a
+click elsewhere, writes its words on that beat (the first where the *Vocals* track starts a
+sound in it, as a word dropped there; the others after it, on the same beat), selected: into
+the line of the words around them when both are in one line, else the nearer line within a bar
+(the one before when as near), else a line of their own (so too from a row of chords of the
+text: a line between the two); Esc leaves the box. Copy and paste (3.12.0, `copyWords()`,
+`pasteWords()`): Ctrl+C (⌘C on a Mac) copies the words selected, their text for any other app
+and, for the app, their rhythm (the beat of each from the first, how far into it, their lines);
+Ctrl+X cuts them (taken away as by Backspace); Ctrl+V pastes them on the beat clicked, or on the
+beat of the word selected, before it: in their rhythm, into the line there as the words written
+(a whole line copied as a line of its own), the words after them pushed on as by a drag, those
+sharing a beat still sharing it, those copied without a time pasted without one. Text copied
+elsewhere goes a word per beat from there, its lines as lines. The words pasted are selected.
+
+All the words are alike (3.10.0 to 3.11.0: those moved, and those pushed, were placed by hand,
+in blue, `hand`, and *Realign* aligned the others again around them). *Sync lyrics* places them
+all again, from the start; Whisper does not listen to the whole song again when it already did
+in this session (the same Vocals track, language and model). Words without a time yet are
+dashed, on the beat of the word before them. *Edit text* again: the words still there keep their
+times (the longest sequence of words the two texts share), a word changed takes the time of the
+one it replaces, one added between two others a time just after the one before it, lines added
+before the first or after the last none yet (dashed: to place by hand, or with *Sync lyrics*).
+Each change (the words, a sync, a word moved, written, pasted or taken away, the language) is
+one step to undo, a change to save, kept in the browser until it is saved in the project
+(`music.lyrics`). On the smartphone the card is read-only: a tap on a word takes the song to the
+start of its bar.
+The lyrics go with the analysis of the song to the community (below), into the chart (*Lyrics*,
+above) and into *Text and chords (PDF)* (above).
 
 **The timeline** shows, from the top: the notes (2.21), the sections, the chords, the bar
 numbers under them (each number in line with its chord), the time scale, then the
@@ -1286,7 +1334,9 @@ the Firebase driver starts.
 title always), `duration` (seconds), `music` (as `manifest.music` has them: `bpm`,
 `time_signature`, `first_beat`, `beats`, `bars`, `bar_number_offset`, `chords`,
 `sections`, and since 3.4.0 `grid_parts` for a grid in parts; never `notes`), and since
-3.9.0 `lyrics` when the song has some: `{version, text, language, bars}`, where each word
+3.9.0 `lyrics` when the song has some: `{version (2 since 3.12.0: one of version 1, shared
+by 3.9.0 to 3.11.0, is pasted with its words on the beats they were shown on then, as a project
+of then, `keepBeats()`), text, language, bars}`, where each word
 starts in the bars of its grid (the bar's index and how far into it, 12.5 the middle of the
 13th; under 0 before the first bar; `times`, in seconds, for a song without bars), so that
 another recording, with its own times, takes them on its own bars: imported, they are pasted
@@ -1297,16 +1347,20 @@ an older EUTERIA reads the rest and leaves them. A grid in
 parts imported into a song without bars comes with its parts. A file of 3.1 also has a `fingerprint` of the recording,
 left unread since 3.2. A file of a newer version is refused, with the advice to update
 the app.
-- **The lyrics** (3.9.0): `music.lyrics` `{version: 1, text (as pasted), times (where each
-  word of the text starts, seconds to the millisecond, null where none: there once a word
-  has one), hand (3.10.0: the words placed by hand, by their index), language (when
-  chosen)}`; the words are those of the text, a line per line, split at the spaces, in order
-  (a word of punctuation alone takes the time of the word after it). Times of another number
-  than the words are dropped. 3.9.0 wrote `fixed`, the lines pinned: 3.10.0 reads their words
-  as placed by hand (and writes `hand`). 3.10.1 opens a song with a word placed by hand from
-  the half of a beat to its last fifth (written then on that beat, now on the next) with that
-  word just before the half, on the beat 3.10.0 wrote it on (`keepHandBeats()`; not a change
-  to save).
+- **The lyrics** (3.9.0): `music.lyrics` `{version (2 since 3.12.0; 1 before), text (as
+  pasted), times (where each word of the text starts, seconds to the millisecond, null where
+  none: there once a word has one), language (when chosen)}`; the words are those of the text,
+  a line per line, split at the spaces, in order (a word of punctuation alone takes the time of
+  the word after it). Times of another number than the words are dropped. Version 1 has the
+  times for the beats of then (a word written on the beat nearest to it, one on the "and" on
+  the next beat), and 3.10.0 to 3.11.0 also wrote `hand` (the words placed by hand, by their
+  index; 3.9.0 wrote `fixed`, the lines pinned, read as their words): 3.12.0 opens such a song
+  with each word on the beat it was shown on (`keepBeats()`; not a change to save, the file as
+  it was until it is saved again): first the words placed by hand from the half of a beat to its
+  last fifth, written by 3.10.0 on that beat and by 3.10.1 on the next, just before the half
+  (as 3.10.1 did, `keepHandBeats()`); then each word written on the next beat, sung in the
+  second half of a beat (the "and"), at the start of that beat; `hand` and `fixed` no longer
+  kept, nor written.
 - **The fine tuning** (2.18): `practice.transpose_cents`, written by EUTERIA Web when the
   song is moved by some cents (−50 to 50, on top of the key of `transpose_semitones`);
   without it, none. The song's own tuning, measured, is not saved: it is measured again.
@@ -1385,8 +1439,8 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
 Code: `src/lyrics-align.js` (pure functions: the lyrics, the lining up, the singing, the
 windows, the times kept, the attacks of the voice, the section of each line),
 `src/whisper-engine.js` (Transformers.js), both in `lab/` until 3.9.0; `src/lyrics.js` (the
-two passes and the times kept, `alignLyrics()`, with the words placed by hand of the app's
-*Realign*),
+two passes and the times kept, `alignLyrics()`; the times kept were, from 3.10.0 to 3.11.0,
+those of the words placed by hand, for the app's *Realign*),
 `lab/lyrics-lab.js` (the page). Checked with a stand-in for Whisper (a project of tone bursts
 where invented words are sung): the real model runs only in the browser.
 
@@ -1840,7 +1894,8 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
 - `index.html`, `app/`: the app (page, styles, `app.js`, the timeline in `timeline.js`,
   the editor of the grid and the chords in `editor.js`, undo and redo in `history.js`,
   the tabs of the song's tools (the ribbon) in `ribbon.js`, the *Lyrics* tab in
-  `lyrics-panel.js` and the *Lyrics* card (its bars, its text and chords) in `lyrics-sheet.js`
+  `lyrics-panel.js` and the lyrics in the card (its bars, its text and chords, the words
+  written, copied and pasted, the text and chords printed) in `lyrics-sheet.js`
   (the clips of the tracks are edited in `timeline.js` and `app.js`),
   the separation in `separate.js`,
   the tempo and chord detection, on request, in `detect.js`,

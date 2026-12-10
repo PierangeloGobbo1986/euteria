@@ -41,7 +41,7 @@ import { Ribbon } from "./ribbon.js";
 import { clipsToManifest, scaleClips, sameClips, clipsOf, cut as cutClip, remove as removeClips } from "../src/clips.js";
 import { sortable } from "./sortable.js";
 import { tr, trn, lang, setLang, onLangChange, translatePage, LANGUAGES } from "../src/i18n.js";
-import { readLyrics, lyricsFields, lyricsFrom, sameLyrics, chartWords, pasteLyrics, placedCount, keepHandBeats } from "../src/lyrics.js";
+import { readLyrics, lyricsFields, lyricsFrom, sameLyrics, chartWords, pasteLyrics, placedCount, keepBeats } from "../src/lyrics.js";
 import { LyricsPanel } from "./lyrics-panel.js";
 import { LyricsSheet } from "./lyrics-sheet.js";
 
@@ -72,6 +72,18 @@ const HINTS = {
     tr("Tap a chord, or a beat, to select its bar; drag along the chords to select several. The boxes are the beats of the bar: type each chord in the box of its beat; next goes on to the following bar, an empty box removes its chord. Chords typed one after the other in a box spread over the rest of the bar: two in the first box go on beats 1 and 3. Bar renumbers the bars from the one selected. Bar numbers: a tap takes a bar, dragging along them a stretch by the eighth note; Loop loops it, and with the loop on the loop goes there at once. Sections, the top row: tap a section or a bar to select it, tap the bars selected to name them; with the loop on, a section tapped is looped. Set first beat makes a bar start at the playhead; BPM and the meter rebuild the grid from there."),
 };
 
+// How to correct the words in the Lyrics tab of the card (3.12.0; a computer),
+// over them: with the keys as this computer writes them.
+function labelLyricsHow() {
+  const keys = { alt: MAC ? "⌥← →" : "Alt+← →", keys: MAC ? "⌘C X V" : "Ctrl+C X V" };
+  const how = (view, text) => {
+    const el = document.querySelector(`#stage-head .ls-how[data-view=${view}]`);
+    if (el) setText(el, text);
+  };
+  how("bars", tr("Drag a word to the beat where it is sung: those it passes are pushed on. Click: the song from its bar · Shift-click: more words · {alt}: a beat · Double-click a word: write it again; elsewhere: write the words missing · {keys}: copy, cut, paste on the beat clicked · Backspace: take them away", keys));
+  how("text", tr("Click: the song from its bar · Shift-click: more words · {alt}: a beat · Double-click a word: write it again; elsewhere: write the words missing · {keys}: copy, cut, paste on the beat clicked · Backspace: take them away · To drag the words: Bars", keys));
+}
+
 // Shortcuts (a computer, 2.14): the keys, and what the mouse does in the
 // timeline; how to write the chords, the sections and the notes (2.21: what
 // the tab Bars and chords said under How to). How to edit the clips is in the
@@ -94,6 +106,7 @@ function renderShortcuts() {
     ["Esc", tr("Lets go of what is selected")],
     [MAC ? "⌥← →" : "Alt+← →", tr("The words selected in Lyrics: a beat back or forward")],
     [tr("Backspace"), tr("Takes away the words selected in Lyrics")],
+    [`${mod}C ${mod}X ${mod}V`, tr("The words selected in Lyrics: copied, cut; pasted on the beat clicked, in their rhythm")],
   ];
   const mouse = [
     [tr("Click, drag"), tr("On the waveforms: the playhead there")],
@@ -106,7 +119,7 @@ function renderShortcuts() {
     [tr("Sections"), tr("Click: a section (or a bar); again on the bars selected: their name")],
     [tr("Notes"), tr("Click a bar or a note, or drag along bars, and write. After a section: a click on its bars, the note of the section; again, the note of one bar")],
     [tr("Resting on a lane"), tr("The notes, the chords and the sections, whole")],
-    [tr("Lyrics"), tr("Click a word: the song from its bar. In Bars, drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again")],
+    [tr("Lyrics"), tr("Click a word: the song from its bar. In Bars, drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again; double-click where there is no word: write the words missing")],
   ];
   const fill = (dl, rows) => {
     dl.textContent = "";
@@ -877,11 +890,12 @@ async function openSong(file, origin) {
     const edits = saved && saved.edits;
     app.grid = readGrid(song.manifest, song.duration);
     if (edits) app.grid = applyGridEdits(app.grid, edits, song.duration);
-    // 3.10.1: the words placed by hand on the beats where 3.10.0 wrote them
-    // (src/lyrics.js keepHandBeats(); not a change to save).
+    // 3.12.0: the words of lyrics from 3.9.0 to 3.11.0 on the beats where
+    // those versions wrote them (src/lyrics.js keepBeats(); not a change to
+    // save).
     const same = app.lyrics === app.lyricsSaved;
-    app.lyricsSaved = keepHandBeats(app.lyricsSaved, app.grid);
-    app.lyrics = same ? app.lyricsSaved : keepHandBeats(app.lyrics, app.grid);
+    app.lyricsSaved = keepBeats(app.lyricsSaved, app.grid);
+    app.lyrics = same ? app.lyricsSaved : keepBeats(app.lyrics, app.grid);
     const practice = (song.manifest && song.manifest.practice) || {};
     app.gridVisible = saved && typeof saved.grid === "boolean" ? saved.grid : practice.grid_visible !== false;
     app.chordsKey = saved && typeof saved.chordsKey === "boolean" ? saved.chordsKey : practice.transpose_chords !== false;
@@ -3074,6 +3088,10 @@ const chartLyrics = () => (player.song ? chartWords(app.lyrics, app.grid) : null
 // bars found after the lyrics too.)
 let chartLyricsFor = null; // the song with words the box was ticked for
 const renderChartLyrics = () => {
+  // 3.12.0: Text and chords (PDF), with lyrics.
+  const print = $("print-lyrics");
+  const words = !!(player.song && app.lyrics);
+  if (print && print.disabled !== !words) print.disabled = !words;
   const box = $("chart-lyrics");
   if (!box) return;
   const on = !!(player.song && app.lyrics && app.grid.bars.length && placedCount(app.lyrics));
@@ -3087,14 +3105,14 @@ const renderChartLyrics = () => {
 
 // ----- the lyrics (3.9.0) -----------------------------------------------------------------
 //
-// The Lyrics card under the tracks (3.10.0, app/lyrics-sheet.js): the words
-// of the song on its bars, under the chords, the bar playing lit; on a
-// computer corrected there by hand. The Lyrics tab (app/lyrics-panel.js, a
-// computer only): the words pasted (their box in the card) and aligned on
-// the Vocals track by Whisper. Each change is a step to undo and a change to
-// save, kept in this browser until it is saved in the project
-// (music.lyrics, src/lyrics.js). The phone shows the card for a song with
-// lyrics, to read.
+// The lyrics in the card of the timeline (3.10.0: a card under it; 3.12.0:
+// its tab Lyrics; app/lyrics-sheet.js): the words of the song on its bars,
+// under the chords, the bar playing lit; on a computer corrected there by
+// hand. The Lyrics tab of the tools (app/lyrics-panel.js, a computer only):
+// the words pasted (their box in the card) and synced on the Vocals track by
+// Whisper. Each change is a step to undo and a change to save, kept in this
+// browser until it is saved in the project (music.lyrics, src/lyrics.js).
+// The phone shows them for a song with lyrics, to read.
 
 let lyricsPanel = null;
 let lyricsSheet = null;
@@ -3121,12 +3139,61 @@ function setLyrics(lyrics) {
 function renderLyrics() {
   renderChartLyrics();
   if (lyricsPanel) lyricsPanel.render();
+  renderStage();
   if (lyricsSheet) lyricsSheet.render();
   scheduleUi();
 }
 
+// ----- the tracks and the lyrics, one card (3.12.0) ---------------------------------------
+//
+// The card of the timeline shows the tracks (the timeline; the phone: its
+// tracks under it) or the lyrics (the Lyrics card of 3.10.0 to 3.11.0), by
+// its tabs: shown while the song has lyrics, or (a computer) the Lyrics tab
+// of the tools is open or the words are being written. The tab chosen is kept
+// in this browser; the tools' Lyrics tab, or words just synced, show the
+// lyrics; the tools' Tracks and Bars and chords tabs, the tracks.
+
+const STAGE_KEY = "euteria-stage";
+let stageChosen = (() => {
+  try {
+    return localStorage.getItem(STAGE_KEY) === "lyrics" ? "lyrics" : "tracks";
+  } catch (_) {
+    return "tracks";
+  }
+})();
+const lyricsOpen = () => !!ribbon && ribbon.current === "lyrics";
+const lyricsShown = () => !!player.song && (!!app.lyrics || (!phone && (lyricsOpen() || (!!lyricsPanel && lyricsPanel.editing))));
+const stageNow = () => (lyricsShown() ? stageChosen : "tracks");
+
+function setStage(name) {
+  if ((name !== "tracks" && name !== "lyrics") || name === stageChosen) return;
+  stageChosen = name;
+  try {
+    localStorage.setItem(STAGE_KEY, name);
+  } catch (_) {}
+  renderStage();
+  if (lyricsSheet) lyricsSheet.render();
+  scheduleUi();
+}
+
+// The tools' tab opened: the lyrics, or the tracks, for those that work on them.
+function stageFollows(tab) {
+  if (tab === "lyrics") setStage("lyrics");
+  else if (tab === "tracks" || tab === "bars") setStage("tracks");
+}
+
+function renderStage() {
+  const head = $("stage-head");
+  const shown = lyricsShown();
+  if (head.hidden !== !shown) head.hidden = !shown;
+  const now = stageNow();
+  const card = document.querySelector(".timeline-card");
+  if (card.classList.contains("stage-lyrics") !== (now === "lyrics")) card.classList.toggle("stage-lyrics", now === "lyrics");
+  for (const b of head.querySelectorAll("[data-stage]")) setAttr(b, "aria-selected", String(b.dataset.stage === now));
+}
+
 function wireLyrics() {
-  const lyricsOpen = () => !!ribbon && ribbon.current === "lyrics";
+  for (const b of $("stage-head").querySelectorAll("[data-stage]")) b.addEventListener("click", () => setStage(b.dataset.stage));
   if (!phone) {
     lyricsPanel = new LyricsPanel({
       player,
@@ -3134,7 +3201,13 @@ function wireLyrics() {
       set: setLyrics,
       open: lyricsOpen,
       busy: scheduleUi,
-      shown: () => lyricsSheet && lyricsSheet.render(),
+      // The card drawn again; the box for the words open: the card on the lyrics.
+      shown: () => {
+        if (lyricsPanel && lyricsPanel.editing) setStage("lyrics");
+        renderStage();
+        if (lyricsSheet) lyricsSheet.render();
+      },
+      synced: () => setStage("lyrics"),
     });
   }
   lyricsSheet = new LyricsSheet({
@@ -3152,9 +3225,8 @@ function wireLyrics() {
     chord: (bar, k) => app.timeline.chordShown(bar, k),
     chordKey,
     voice: () => (lyricsPanel ? lyricsPanel.voice() : Promise.resolve(null)),
-    // A computer: with lyrics, or the tab open, or the words being written;
-    // the phone: with lyrics.
-    shown: () => !!player.song && (!!app.lyrics || (!phone && (lyricsOpen() || (!!lyricsPanel && lyricsPanel.editing)))),
+    // The card's tab Lyrics chosen (renderStage()).
+    shown: () => stageNow() === "lyrics",
     boxOpen: () => !!lyricsPanel && lyricsPanel.boxOpen,
     locked: () => !!lyricsPanel && lyricsPanel.busy,
   });
@@ -3175,6 +3247,7 @@ function wireChart() {
   chartField.set(chartLines);
   $("chart-lines-box").append(chartField.el);
   $("export-chart").addEventListener("click", exportChart);
+  $("print-lyrics").addEventListener("click", printLyrics);
   for (const k of Object.keys(CHART_OPTIONS)) {
     const box = $(`chart-${k}`);
     box.checked = chartOption(k);
@@ -3273,6 +3346,37 @@ function renderCredits(all = false) {
     const v = shownCredit(k);
     if (input.value !== v) input.value = v;
   }
+}
+
+// Text and chords (PDF) (3.12.0): the lyrics as Text and chords shows them
+// (app/lyrics-sheet.js printSheet()), under the title and the details of the
+// song (Song), alone on white pages (#print-sheet, app.css @media print); the
+// page's title the song's meanwhile (the PDF's name).
+function printLyrics() {
+  if (!player.song || !app.lyrics || !lyricsSheet) return;
+  const typing = DETAIL_FIELDS.find((k) => document.activeElement === $(`credit-${k}`));
+  if (typing) setCredit(typing, $(`credit-${typing}`).value);
+  const c = app.credits;
+  const title = c.title || player.song.title || "EUTERIA";
+  const sheet = $("print-sheet");
+  const head = h("header", { class: "ps-head" }, h("h1", { text: title }));
+  const by = [...new Set([c.composer, c.performer].filter(Boolean))].join(" · ");
+  if (by) head.append(h("p", { class: "ps-by", text: by }));
+  if (c.instructions) head.append(h("p", { class: "ps-dir", text: c.instructions }));
+  if (c.transcriber) head.append(h("p", { class: "ps-sub", text: tr("Transcribed by: {name}", { name: c.transcriber }) }));
+  const body = h("div", { class: "ps-body" });
+  const made = lyricsSheet.printSheet();
+  if (made) body.append(made);
+  sheet.replaceChildren(head, body);
+  const before = document.title;
+  document.title = `${title}${c.performer ? ` - ${c.performer}` : ""}`;
+  const done = () => {
+    window.removeEventListener("afterprint", done);
+    document.title = before;
+    sheet.replaceChildren();
+  };
+  window.addEventListener("afterprint", done);
+  window.print();
 }
 
 async function exportChart() {
@@ -4579,6 +4683,7 @@ function updateUi() {
     app.timeline.setPosition(player.position, player.playing);
   }
   if (lyricsPanel) lyricsPanel.render();
+  renderStage(); // the tracks or the lyrics (3.12.0)
   if (lyricsSheet) lyricsSheet.render(); // the bar playing lit, the word sung (3.10.0)
   renderChartLyrics();
   // The grid shown or hidden: the eye beside Bars and chords.
@@ -4945,7 +5050,15 @@ function wire() {
 
   // The tools of the song (the ribbon); Keys; the MP3 files exported. A click
   // elsewhere closes the small windows, as Escape does.
-  ribbon = new Ribbon({ tabs: $("ribbon-tabs"), panels: $("ribbon"), remember: !phone, onchange: scheduleUi });
+  ribbon = new Ribbon({
+    tabs: $("ribbon-tabs"),
+    panels: $("ribbon"),
+    remember: !phone,
+    onchange: (tab) => {
+      stageFollows(tab);
+      scheduleUi();
+    },
+  });
   wireLyrics();
   $("keys-btn").addEventListener("click", () => showKeys($("keys-pop").hidden));
   $("exports-toggle").addEventListener("click", () => showExports(!$("exports-pop").classList.contains("open")));
@@ -4959,9 +5072,10 @@ function wire() {
     true
   );
 
-  // The clips (a computer: the tab Tracks); Shortcuts.
+  // The clips (a computer: the tab Tracks); Shortcuts; how to correct the words.
   labelClipTools();
   renderShortcuts();
+  labelLyricsHow();
   window.addEventListener("resize", fitTabs);
   $("clip-cut").addEventListener("click", cutClips);
   $("clip-copy").addEventListener("click", copyClips);
@@ -5099,7 +5213,7 @@ function onKey(e) {
     return;
   }
   if (typing || !open) return;
-  if (lyricsSheet && lyricsSheet.key(e)) return; // the words selected in the Lyrics card (3.10.0)
+  if (lyricsSheet && lyricsSheet.key(e)) return; // the words selected, the beat clicked, in the lyrics (3.10.0; 3.12.0)
   if (editor.key(e)) return;
   // Ctrl+C, ⌘C: the clips selected copied (not the text selected on the
   // page); Ctrl+V, ⌘V: pasted at the playhead. The chords of the bars
@@ -5329,6 +5443,7 @@ function relabel() {
   labelSteps();
   labelClipTools();
   renderShortcuts();
+  labelLyricsHow();
   labelLayoutSwitch();
   showCounting();
   showUpdate(shownLatest);

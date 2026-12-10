@@ -1,20 +1,20 @@
 // The Lyrics tab (3.9.0; 3.10.0: its tools only, a computer only): the
-// words of the song are shown in the Lyrics card under the tracks
-// (app/lyrics-sheet.js), on the bars, and corrected there.
+// words of the song are shown in the Lyrics tab of the card (3.12.0;
+// 3.10.0 to 3.11.0: a card under the tracks; app/lyrics-sheet.js), on the
+// bars, and corrected there.
 //
 // Edit text: the box for the words, in the card in place of the bars (pasted
 // from anywhere: a line per line sung, a blank line between verses); Done
-// keeps them (the words still there keep their times). Align: Whisper, in
-// this browser (src/whisper-engine.js: downloaded once, then kept by the
-// browser; nothing leaves the computer), listens to the Vocals track and
-// finds where each word starts (src/lyrics.js alignLyrics()); Stop stops it.
-// Realign aligns again the words not placed by hand in the card, around
-// those that are (without listening to the whole song again, when it already
-// did in this session). Every change is a step to undo, saved with the song
-// (manifest.music.lyrics).
+// keeps them (the words still there keep their times). Sync lyrics (3.12.0;
+// before: Align): Whisper, in this browser (src/whisper-engine.js:
+// downloaded once, then kept by the browser; nothing leaves the computer),
+// listens to the Vocals track and finds where each word starts
+// (src/lyrics.js alignLyrics()), every word from the start (3.10.0 to
+// 3.11.0: Realign kept the words placed by hand); Stop stops it. Every
+// change is a step to undo, saved with the song (manifest.music.lyrics).
 
 import { tr, trn } from "../src/i18n.js";
-import { makeLyrics, retext, withTimes, withLanguage, placedCount, languageOf, voiceOf, alignLyrics, LYRICS_LANGUAGES } from "../src/lyrics.js";
+import { makeLyrics, retext, withTimes, withLanguage, languageOf, voiceOf, alignLyrics, LYRICS_LANGUAGES } from "../src/lyrics.js";
 import { RATE } from "../src/lyrics-align.js";
 import { MODELS, loadEngine, kindFor } from "../src/whisper-engine.js";
 import { fmtSize } from "./controls.js";
@@ -44,7 +44,7 @@ export class LyricsPanel {
   // ctx: {player, lyrics() (the song's, or null), set(lyrics) (the song's
   // lyrics now: a step), open() (whether the panel is open), busy() (the
   // Lyrics tab's busy dot changed), shown() (the card drawn again: the box or
-  // the bars)}.
+  // the bars), synced() (the words just synced: the card on them)}.
   constructor(ctx) {
     this.ctx = ctx;
     this.box = $("lyrics-text");
@@ -74,11 +74,11 @@ export class LyricsPanel {
     this.fillModels();
     this.fillLanguages();
     $("lyrics-edit").addEventListener("click", () => this.toggleEdit());
-    $("lyrics-align").addEventListener("click", () => this.align(false));
-    $("lyrics-realign").addEventListener("click", () => this.align(true));
+    $("lyrics-align").addEventListener("click", () => this.align());
     $("lyrics-stop").addEventListener("click", () => this.job && this.job.abort.abort());
     // Typing in the box is editing: it stays open (and the buttons where they
-    // are) until Done or Align, though what is typed is kept as it is left.
+    // are) until Done or Sync lyrics, though what is typed is kept as it is
+    // left.
     this.box.addEventListener("input", () => {
       if (!this.editing) {
         this.editing = true;
@@ -187,7 +187,6 @@ export class LyricsPanel {
     setOff($("lyrics-edit"), running || !song || (editing && !lyrics && !this.box.value.trim()));
     const text = editing ? this.box.value.trim() : lyrics ? lyrics.text : "";
     setOff($("lyrics-align"), running || !song || !text);
-    setOff($("lyrics-realign"), running || !lyrics || !lyrics.hand.size || !placedCount(lyrics));
     if ($("lyrics-stop").hidden !== !running) $("lyrics-stop").hidden = !running;
     setOff($("lyrics-model"), running);
     const language = $("lyrics-language");
@@ -266,8 +265,8 @@ export class LyricsPanel {
     return this.engines.get(model);
   }
 
-  // Align (again: Realign, the words placed by hand kept where they are).
-  async align(again) {
+  // Sync lyrics: every word placed where Whisper hears it start.
+  async align() {
     if (this.job) return;
     const player = this.ctx.player;
     const song = player.song;
@@ -276,7 +275,7 @@ export class LyricsPanel {
     if (!lyrics) return;
     this.editing = false;
     if (!player.track("vocals")) {
-      this.say(tr("Align listens to the Vocals track: separate the song first (Separate, in Song analysis)."), "error");
+      this.say(tr("Sync lyrics listens to the Vocals track: separate the song first (Separate, in Song analysis)."), "error");
       this.render();
       this.ctx.shown();
       return;
@@ -317,12 +316,6 @@ export class LyricsPanel {
         } else if (p.status === "ready") this.say(tr("Loading Whisper…"));
       });
       stop();
-      // Realign: the words placed by hand where they are.
-      let fixed = null;
-      if (again) {
-        fixed = new Float64Array(lyrics.words.length).fill(NaN);
-        for (const i of lyrics.hand) fixed[i] = lyrics.times[i];
-      }
       const h = this.heard;
       const earlier = h && h.voice === voice && h.language === language && h.model === model ? h.heard : null;
       const got = await alignLyrics({
@@ -331,7 +324,6 @@ export class LyricsPanel {
         engine,
         duration: song.duration,
         language,
-        fixed,
         heard: earlier,
         signal: abort.signal,
         onStep: (w) => this.say(w.pass === 1 ? tr("Whisper listens to the voice: {k} of {n}…", { k: w.k + 1, n: w.of }) : tr("Whisper reads the words on the voice: {k} of {n}…", { k: w.k + 1, n: w.of })),
@@ -340,18 +332,19 @@ export class LyricsPanel {
       if (player.song !== song) return;
       const now = this.ctx.lyrics();
       if (!now || now.text !== lyrics.text) {
-        this.say(tr("The words changed meanwhile: align them again."), "error");
+        this.say(tr("The words changed meanwhile: sync them again."), "error");
         return;
       }
-      this.ctx.set(withTimes(now, got.final, again ? now.hand : new Set()));
+      this.ctx.set(withTimes(now, got.final, new Set()));
+      if (this.ctx.synced) this.ctx.synced(); // the card on the lyrics
       const s = Math.max(1, Math.round((performance.now() - t0) / 1000));
-      const words = lyrics.words.length - (again ? lyrics.hand.size : 0);
-      if (got.refineError) this.say(tr("Aligned in {s} s from what Whisper heard alone (it could not read the words: {error}). Check them in the Lyrics card as the song plays.", { s, error: got.refineError }), "error");
-      else this.say(`${trn(words, "{n} word aligned in {s} s.", "{n} words aligned in {s} s.", { s })} ${tr("Check them in the Lyrics card as the song plays: drag a word to the beat where it is sung.")}`, "ok");
+      const words = lyrics.words.length;
+      if (got.refineError) this.say(tr("Synced in {s} s from what Whisper heard alone (it could not read the words: {error}). Check them as the song plays.", { s, error: got.refineError }), "error");
+      else this.say(`${trn(words, "{n} word synced in {s} s.", "{n} words synced in {s} s.", { s })} ${tr("Check them as the song plays: drag a word to the beat where it is sung.")}`, "ok");
     } catch (e) {
       if (player.song !== song) return; // another song meanwhile: said nothing of it
-      if (e && e.name === "AbortError") this.say(tr("Align stopped."));
-      else this.say(tr("Align stopped: {error}", { error: (e && e.message) || e }), "error");
+      if (e && e.name === "AbortError") this.say(tr("Sync stopped."));
+      else this.say(tr("Sync stopped: {error}", { error: (e && e.message) || e }), "error");
     } finally {
       if (this.job && this.job.abort === abort) this.job = null;
       this.ctx.busy();

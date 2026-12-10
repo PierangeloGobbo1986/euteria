@@ -1,5 +1,6 @@
-// The Lyrics card (3.10.0), under the tracks: the song as the chord chart for
-// MuseScore writes it. Its sections, each starting a row, their bars side by
+// The lyrics in the card (3.10.0 to 3.11.0: a card under the tracks; 3.12.0:
+// the Lyrics tab of the card, app.js renderStage()): the song as the chord
+// chart for MuseScore writes it. Its sections, each starting a row, their bars side by
 // side as many as the card is wide, each as wide as its words (3.11.0: a beat
 // at least as wide as a chord needs), the rows filled; in each bar its beats
 // (the slots a chord may start on), the chord that starts on a beat above it
@@ -8,9 +9,9 @@
 // starts on it. As the song plays its bar is lit, a line runs across its
 // beats and the word sung is gold; the card keeps the bar in view (scrolling
 // itself, not the page), unless it was just scrolled by hand. A song without
-// bars, or words not aligned yet: their lines.
+// bars, or words not synced yet: their lines.
 //
-// Or (3.11.0, the button by the card's title, remembered in this browser) the
+// Or (3.11.0, the buttons over the lyrics, remembered in this browser) the
 // text and chords, as a song book or a chord site writes them: a row per line
 // sung, its words on the left, the chord over the word it changes on (over a
 // space where no word starts with it; the first in the row, and those of a
@@ -30,13 +31,18 @@
 // beat, else at its start. Alt+← → move the words selected a beat; a double
 // click writes a word again (Return keeps it, Esc leaves it: more words split
 // it, none takes it away); Backspace takes the words selected away; Esc
-// deselects. A click on a beat (a chord, a bar line) takes the song there.
-// The words placed by hand are shown so (Realign keeps them where they are);
-// those without a time yet, dashed, after the word before them. Every change
-// is a step to undo.
+// deselects. A click on a beat (a chord, a bar line) takes the song there,
+// and marks it: where words are pasted. 3.12.0: a double click where there is
+// no word, a box for the words missing, written on that beat
+// (writeWords()); Ctrl+C, Ctrl+X copy and cut the words selected (in their
+// rhythm here, as text to the system's clipboard), Ctrl+V pastes them on the
+// beat marked or before the words selected, in that rhythm, the words after
+// them pushed on (pasteWords(); text from elsewhere, a beat each). All words
+// alike (3.10.0 to 3.11.0: those placed by hand blue); those without a time
+// yet, dashed, after the word before them. Every change is a step to undo.
 
 import { tr } from "../src/i18n.js";
-import { beatOf, wordAt, shiftWords, slotsOf, slotIndexAt, rewriteWord, dropWords, voiceOnsets, placedCount } from "../src/lyrics.js";
+import { beatOf, wordAt, shiftWords, slotsOf, slotIndexAt, rewriteWord, dropWords, voiceOnsets, placedCount, writeWords, copyWords, pasteWords } from "../src/lyrics.js";
 import { barAt, barNumber, barLength, slotTimes } from "../src/grid.js";
 import { sectionTitles, sectionColor } from "../src/sections.js";
 import { notesAt } from "../src/notes.js";
@@ -73,7 +79,10 @@ export class LyricsSheet {
     this.body = $("lyrics-bars");
     this.views = $("lyrics-views");
     this.view = readView(); // "bars" or "text" (3.11.0)
-    this.sel = null; // the words selected: {lo, hi, anchor}
+    this.sel = null; // the words selected: {lo, hi, anchor, words (3.12.0: those of the lyrics they were selected in)}
+    this.caret = null; // the beat clicked, where words are pasted (3.12.0): {g (its slot), line (the text's row: its line; -1 a row of chords; null the bars)}
+    this.clip = null; // the words copied here, in their rhythm (src/lyrics.js copyWords())
+    this.asked = null; // a copy or paste asked by its keys, done by the page's own event (else here, a moment after)
     this.drawn = null; // what the card shows: {lyrics, grid, chords, view, plain}
     this.wordEls = [];
     this.barEls = []; // the bars (the bars)
@@ -112,17 +121,24 @@ export class LyricsSheet {
       if (b && !b.disabled) this.setView(b.dataset.view);
     });
     this.showView();
-    // A click anywhere else lets the words selected go (the keys back to the page).
+    // A click anywhere else lets the words selected go, and the beat clicked
+    // (the keys back to the page).
     document.addEventListener(
       "pointerdown",
       (e) => {
-        if (this.sel && !this.body.contains(e.target)) {
+        if ((this.sel || this.caret) && !this.body.contains(e.target)) {
           this.sel = null;
+          this.caret = null;
           this.showSel();
         }
       },
       true
     );
+    // Copy, cut and paste (3.12.0): the page's own events (the system's
+    // clipboard), the keys of the card first (key()).
+    document.addEventListener("copy", (e) => this.onCopy(e, false));
+    document.addEventListener("cut", (e) => this.onCopy(e, true));
+    document.addEventListener("paste", (e) => this.onPaste(e));
   }
 
   // The bars or the text and chords (3.11.0): the card drawn so, the choice
@@ -142,7 +158,7 @@ export class LyricsSheet {
   // The button of the view shown pressed, its how-to shown.
   showView() {
     for (const b of this.views.querySelectorAll("button[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === this.view));
-    for (const p of this.card.querySelectorAll(".ls-how[data-view]")) p.hidden = p.dataset.view !== this.view;
+    for (const p of document.querySelectorAll("#stage-head .ls-how[data-view]")) p.hidden = p.dataset.view !== this.view;
     this.body.dataset.view = this.view;
   }
 
@@ -151,6 +167,7 @@ export class LyricsSheet {
   reset() {
     this.song = this.ctx.player.song;
     this.sel = null;
+    this.caret = null;
     this.voiceNow = null;
     this.drawn = null;
     this.handScroll = 0;
@@ -238,7 +255,10 @@ export class LyricsSheet {
     this.cells = new Map();
     this.segs = new Map();
     this.rowOf = [];
-    if (this.sel && (!lyrics || this.sel.hi >= lyrics.words.length)) this.sel = null;
+    // The words selected no longer there (3.12.0: words written, pasted, taken away, or
+    // that undone): let go.
+    if (this.sel && (!lyrics || this.sel.hi >= lyrics.words.length || (this.sel.words && this.sel.words !== lyrics.words))) this.sel = null;
+    if (this.caret && !grid.bars.length) this.caret = null;
     if (!lyrics) {
       this.body.replaceChildren();
       return;
@@ -261,7 +281,6 @@ export class LyricsSheet {
   wordEl(lyrics, i, unplaced) {
     const w = document.createElement("span");
     w.className = "lw";
-    if (lyrics.hand.has(i)) w.classList.add("hand");
     if (unplaced[i]) w.classList.add("unplaced");
     w.dataset.w = String(i);
     w.textContent = lyrics.words[i].text;
@@ -410,6 +429,7 @@ export class LyricsSheet {
     const el = document.createElement("div");
     const line = row.kind === "line";
     el.className = line ? "lt-row lt-line" : "lt-row lt-chords";
+    if (line) el.dataset.line = String(row.line);
     const words = new Map(); // beat -> the line's words on it
     const sung = new Set(); // the bars with its words
     if (line) {
@@ -487,13 +507,15 @@ export class LyricsSheet {
   }
 
   // A song without bars, or words without times: their lines.
-  plain(lyrics, bars) {
+  plain(lyrics, bars, hint = true) {
     const box = document.createElement("div");
     box.className = "ls-lines";
-    const hint = document.createElement("p");
-    hint.className = "hint";
-    hint.textContent = bars ? tr("The words go on the bars once they are aligned (Align, in the Lyrics tab, on a computer).") : tr("The words go on the bars once the song has them (Detect tempo, in Song analysis).");
-    box.append(hint);
+    if (hint) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = bars ? tr("The words go on the bars once they are synced (Sync lyrics, on a computer).") : tr("The words go on the bars once the song has them (Detect tempo, in Song analysis).");
+      box.append(p);
+    }
     lyrics.lines.forEach((line, l) => {
       const row = document.createElement("div");
       row.className = "ls-line";
@@ -512,10 +534,40 @@ export class LyricsSheet {
     return box;
   }
 
+  // The text and chords of the song as they are now, to print (3.12.0, app.js
+  // printLyrics()): the rows of the text (its lines without bars or times),
+  // built apart from what the card shows. null: no lyrics.
+  printSheet() {
+    const lyrics = this.ctx.lyrics();
+    const grid = this.ctx.grid();
+    if (!lyrics) return null;
+    const keep = [this.wordEls, this.segs, this.rowOf];
+    this.wordEls = [];
+    this.segs = new Map();
+    this.rowOf = [];
+    try {
+      if (!grid.bars.length || !placedCount(lyrics)) return this.plain(lyrics, false, false);
+      const slots = slotsOf(grid);
+      return this.textOf(lyrics, grid, slots, this.places(lyrics, grid, slots));
+    } finally {
+      [this.wordEls, this.segs, this.rowOf] = keep;
+    }
+  }
+
+  // The words selected outlined; the beat clicked too (where words are
+  // pasted).
   showSel() {
     for (const el of this.body.querySelectorAll(".lw.sel")) el.classList.remove("sel");
-    if (!this.sel) return;
-    for (let i = this.sel.lo; i <= this.sel.hi; i++) if (this.wordEls[i]) this.wordEls[i].classList.add("sel");
+    for (const el of this.body.querySelectorAll(".ls-caret")) el.classList.remove("ls-caret");
+    if (this.sel) for (let i = this.sel.lo; i <= this.sel.hi; i++) if (this.wordEls[i]) this.wordEls[i].classList.add("sel");
+    const c = this.caret;
+    if (!c || !this.drawn || !this.drawn.grid.bars.length) return;
+    const slots = slotsOf(this.drawn.grid);
+    if (c.g >= slots.count) return;
+    const bar = slots.bar[c.g];
+    const slot = slots.slot[c.g];
+    const el = this.drawn.view === "text" ? this.body.querySelector(`.lt-cell[data-bar="${bar}"][data-slot="${slot}"]`) || (slot === 0 && this.body.querySelector(`.lt-bl[data-bar="${bar}"]`)) : this.cells.get(`${bar}:${slot}`);
+    if (el) el.classList.add("ls-caret");
   }
 
   // The bar playing lit, the line across its beats (the bars), the word sung
@@ -649,7 +701,7 @@ export class LyricsSheet {
   startDrag(i) {
     const sel = this.sel;
     const [lo, hi] = sel && sel.lo <= i && i <= sel.hi ? [sel.lo, sel.hi] : [i, i];
-    if (!(sel && sel.lo <= i && i <= sel.hi)) this.sel = { lo: i, hi: i, anchor: i };
+    if (!(sel && sel.lo <= i && i <= sel.hi)) this.sel = { lo: i, hi: i, anchor: i, words: this.drawn.lyrics.words };
     this.showSel();
     const lyrics = this.drawn.lyrics;
     const ghost = document.createElement("div");
@@ -682,8 +734,9 @@ export class LyricsSheet {
       if (!this.ctx.phone) {
         if (p.shift && this.sel) {
           const a = this.sel.anchor;
-          this.sel = { lo: Math.min(a, p.i), hi: Math.max(a, p.i), anchor: a };
-        } else this.sel = { lo: p.i, hi: p.i, anchor: p.i };
+          this.sel = { lo: Math.min(a, p.i), hi: Math.max(a, p.i), anchor: a, words: lyrics.words };
+        } else this.sel = { lo: p.i, hi: p.i, anchor: p.i, words: lyrics.words };
+        this.caret = null;
         this.showSel();
       }
       if (p.shift) return;
@@ -694,16 +747,26 @@ export class LyricsSheet {
       }
       return;
     }
-    // A beat: the song from it.
+    // A beat: the song from it; on a computer, where words are pasted.
     if (p.cell && grid.bars.length) {
       const at = slotsAt(grid, +p.cell.dataset.bar);
       const t = at[+p.cell.dataset.slot];
       if (Number.isFinite(t)) this.ctx.seek(t);
-      if (this.sel) {
-        this.sel = null;
-        this.showSel();
-      }
+      this.sel = null;
+      this.caret = this.editable() ? this.spotOf(p.cell) : null;
+      this.showSel();
     }
+  }
+
+  // A beat of the card as where words go: {g (its slot), line (in a row of
+  // the text: its line, -1 in a row of chords; the bars: null)}.
+  spotOf(cell) {
+    const slots = slotsOf(this.drawn.grid);
+    const bar = +cell.dataset.bar;
+    if (!(bar >= 0 && bar < this.drawn.grid.bars.length)) return null;
+    const g = Math.min(slots.count - 1, slots.first[bar] + (+cell.dataset.slot || 0));
+    const row = cell.closest(".lt-row");
+    return { g, line: row ? (row.dataset.line !== undefined ? +row.dataset.line : -1) : null };
   }
 
   // The time of word i, or of the word with one before it.
@@ -759,7 +822,11 @@ export class LyricsSheet {
   dbl(e) {
     if (!this.editable()) return;
     const w = e.target.closest(".lw");
-    if (!w) return;
+    if (!w) {
+      const cell = e.target.closest(".ls-beat, .lt-cell");
+      if (cell) this.writeAt(cell);
+      return;
+    }
     const i = +w.dataset.w;
     const lyrics = this.drawn && this.drawn.lyrics;
     if (!lyrics) return;
@@ -798,13 +865,162 @@ export class LyricsSheet {
     input.addEventListener("blur", () => done(true));
   }
 
+  // A double click where there is no word (3.12.0): a box on that beat for
+  // the words missing; Return writes them there (src/lyrics.js
+  // writeWords(): in the line nearest them; in a row of chords of the text,
+  // a line of their own), Esc leaves it.
+  writeAt(cell) {
+    const lyrics = this.drawn && this.drawn.lyrics;
+    if (!lyrics || !this.drawn.grid.bars.length) return;
+    const spot = this.spotOf(cell);
+    if (!spot) return;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "ls-edit ls-new";
+    input.spellcheck = false;
+    input.size = 10;
+    input.placeholder = tr("words");
+    input.setAttribute("aria-label", tr("The words missing, written on this beat"));
+    this.edit = { input, lyrics };
+    (cell.querySelector(".ls-words, .lt-ws") || cell).append(input);
+    this.sel = null;
+    this.caret = spot;
+    this.showSel();
+    input.focus();
+    const done = async (keep) => {
+      if (!this.edit || this.edit.input !== input) return;
+      const value = input.value;
+      this.edit = null;
+      this.drawn = null; // drawn again
+      if (keep && value.trim() && this.ctx.lyrics() === lyrics) {
+        const voice = await this.readVoice();
+        if (this.ctx.lyrics() === lyrics) {
+          const got = writeWords(lyrics, this.ctx.grid(), spot.g, value, { line: spot.line, onsets: voiceOnsets(voice) });
+          if (got) {
+            this.sel = { lo: got.lo, hi: got.hi, anchor: got.lo, words: got.lyrics.words };
+            this.caret = null;
+            this.ctx.set(got.lyrics);
+          }
+        }
+      }
+      this.render();
+    };
+    input.addEventListener("keydown", (k) => {
+      if (k.key === "Enter") {
+        k.preventDefault();
+        done(true);
+      } else if (k.key === "Escape") {
+        k.preventDefault();
+        k.stopPropagation();
+        done(false);
+      }
+    });
+    input.addEventListener("blur", () => done(true));
+  }
+
+  // ----- copy, cut, paste (3.12.0) -----------------------------------------------------
+
+  // The words selected copied: here in their rhythm, the text to the
+  // system's clipboard; cut: then taken away. From the page's event (data:
+  // its clipboard), else from the keys (the system's clipboard written as
+  // the browser allows).
+  copySel(cut, data = null) {
+    const lyrics = this.ctx.lyrics();
+    if (!this.sel || !lyrics) return false;
+    const { lo, hi } = this.sel;
+    const clip = copyWords(lyrics, this.ctx.grid(), lo, hi);
+    if (!clip) return false;
+    this.clip = clip;
+    if (data) data.setData("text/plain", clip.text);
+    else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(clip.text).catch(() => {});
+    if (cut && this.editable()) {
+      this.sel = null;
+      this.ctx.set(dropWords(lyrics, lo, hi));
+    }
+    return true;
+  }
+
+  // Words pasted where the beat was clicked, or before the first word
+  // selected (on its beat): those copied here, in their rhythm, when the text
+  // is theirs (or no text came); else the text, a beat each (src/lyrics.js
+  // pasteWords()). They come selected.
+  async pasteHere(text) {
+    const lyrics = this.ctx.lyrics();
+    const grid = this.ctx.grid();
+    if (!lyrics || !grid.bars.length || !this.editable()) return false;
+    const clip = this.clip && (!text || text === this.clip.text) ? this.clip : null;
+    if (!clip && !String(text || "").trim()) return false;
+    const slots = slotsOf(grid);
+    let T;
+    let at = null;
+    let line = null;
+    if (this.sel) {
+      at = this.sel.lo;
+      let t = NaN;
+      for (let j = at; j >= 0 && !Number.isFinite(t); j--) t = lyrics.times[j];
+      T = Number.isFinite(t) ? slotIndexAt(grid, slots, t) : 0;
+    } else if (this.caret) ({ g: T, line } = this.caret);
+    else return false;
+    const voice = await this.readVoice();
+    if (this.ctx.lyrics() !== lyrics) return false;
+    const got = pasteWords(lyrics, grid, T, { clip, text: clip ? "" : text, at, line, onsets: voiceOnsets(voice) });
+    if (!got) return false;
+    this.sel = { lo: got.lo, hi: got.hi, anchor: got.lo, words: got.lyrics.words };
+    this.caret = null;
+    this.ctx.set(got.lyrics);
+    return true;
+  }
+
+  // Whether the card takes the page's copy, cut or paste: the words selected
+  // (paste: or a beat clicked), the card shown, not while typing in a field.
+  takes(e, paste) {
+    const t = e.target || {};
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return false;
+    if (this.card.hidden || this.body.hidden || !this.drawn || !this.drawn.lyrics) return false;
+    return paste ? this.editable() && !!(this.sel || this.caret) : !!this.sel;
+  }
+
+  onCopy(e, cut) {
+    if (!this.takes(e, false) || !e.clipboardData) return;
+    e.preventDefault();
+    this.asked = null;
+    this.copySel(cut, e.clipboardData);
+  }
+
+  onPaste(e) {
+    if (!this.takes(e, true)) return;
+    e.preventDefault();
+    this.asked = null;
+    this.pasteHere(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+  }
+
   // ----- the keyboard (the page's keys first: app.js onKey) -----------------------------
 
-  // Alt+← → the words selected a beat; Backspace takes them away; Esc
-  // deselects. true: the key was this card's.
+  // Alt+← → the words selected a beat; Backspace takes them away; Ctrl+C,
+  // Ctrl+X copy and cut them, Ctrl+V pastes words on the beat clicked (or
+  // before the words selected): left to the page's own events (the system's
+  // clipboard), done here if none comes; Esc deselects. true: the key was
+  // this card's.
   key(e) {
-    if (this.ctx.phone || !this.sel || this.card.hidden || this.body.hidden || !this.drawn || !this.drawn.lyrics) return false;
+    if (this.ctx.phone || !(this.sel || this.caret) || this.card.hidden || this.body.hidden || !this.drawn || !this.drawn.lyrics) return false;
     if (this.ctx.locked()) return e.key === "Escape" ? this.deselect() : false;
+    const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+    const k = (e.key || "").toLowerCase();
+    if (mod && (k === "c" || k === "x" || k === "v")) {
+      if (k !== "v" && !this.sel) return false;
+      if (e.repeat) return true;
+      const asked = { k };
+      this.asked = asked;
+      setTimeout(() => {
+        if (this.asked !== asked) return; // done by the page's event
+        this.asked = null;
+        if (k === "v") this.pasteHere("");
+        else this.copySel(k === "x");
+      }, 0);
+      return true;
+    }
+    if (e.key === "Escape") return this.deselect();
+    if (!this.sel) return false;
     const { lo, hi } = this.sel;
     if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
@@ -818,12 +1034,12 @@ export class LyricsSheet {
       this.ctx.set(dropWords(lyrics, lo, hi));
       return true;
     }
-    if (e.key === "Escape") return this.deselect();
     return false;
   }
 
   deselect() {
     this.sel = null;
+    this.caret = null;
     this.showSel();
     return true;
   }
