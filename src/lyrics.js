@@ -24,7 +24,7 @@
 // words placed by hand listed (hand; 3.9.0: fixed, the lines set by hand,
 // read as their words); keepBeats() puts them on the beats they were on.
 
-import { parseLyrics, wordKey, alignWords, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks, voiceEntries, lineEntries } from "./lyrics-align.js";
+import { parseLyrics, wordKey, alignWords, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks, voiceEntries, lineEntries, splitLines, afterHeard } from "./lyrics-align.js";
 import { barAt, barLength, slotTimes, barSlotCount } from "./grid.js";
 import { sectionTitles } from "./sections.js";
 
@@ -1055,17 +1055,26 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
     }
     keep = Uint8Array.from(hold, (t) => (Number.isFinite(t) ? 1 : 0));
   }
+  // A line split by a long silence: its few words on one side of it with the
+  // rest of the line (3.12.1), the first after it where the voice comes in.
+  const entries = voice.entries || (voice.entries = voiceEntries(act));
+  const split = splitLines(keptTime, lineOf, act, entries, { keep });
   // The first word of a line placed before the voice comes in again after
   // a pause (in the note held at the end of the line before): where it
   // comes in (3.10.0), not moved to an attack after.
-  const entered = lineEntries(keptTime, lineOf, voice.entries || (voice.entries = voiceEntries(act)), { keep });
-  const stay = Uint8Array.from(keptTime, (_, q) => ((keep && keep[q]) || entered[q] ? 1 : 0));
+  const entered = lineEntries(keptTime, lineOf, entries, { keep });
+  const stay = Uint8Array.from(keptTime, (_, q) => ((keep && keep[q]) || entered[q] || split[q] === 2 ? 1 : 0));
   const onVoice = snapToAttacks(keptTime, attacks, { keep: stay });
+  // A word left where Whisper heard it (no attack moved it): a little later,
+  // where the voice most often starts it (3.12.1; not the words read by
+  // pass 2, whose times lean no way).
+  const whisper = Uint8Array.from(keyed, (_, q) => (!stay[q] && !split[q] && !onVoice.moved[q] && kept.from[q] === "heard" ? 1 : 0));
+  const late = afterHeard(onVoice.time, whisper);
   const final = Float64Array.from(p1);
   const how = new Array(words.length).fill("");
   keyed.forEach((i, q) => {
     final[i] = keep && keep[q] ? hold[q] : onVoice.time[q];
-    how[i] = keep && keep[q] ? "hand" : kept.from[q] + (entered[q] ? "+entry" : onVoice.moved[q] ? "+attack" : "");
+    how[i] = keep && keep[q] ? "hand" : kept.from[q] + (split[q] ? "+split" : "") + (entered[q] ? "+entry" : onVoice.moved[q] ? "+attack" : late[q] ? "+late" : "");
   });
   // Punctuation alone: with the word after it.
   for (const arr of [p1, p2, final]) if (arr) punctuation(words, arr);

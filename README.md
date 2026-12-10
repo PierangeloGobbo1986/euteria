@@ -39,8 +39,12 @@ lyrics* in place of *Align* and *Realign*, every word placed again from the star
 words alike (none blue); in the card, the words missing written on a beat (a double-click
 there), words copied, cut and pasted in their rhythm; the lyrics a tab of the timeline's card,
 beside *Tracks*; *Text and chords (PDF)* in *File export and sharing*, to print them or save
-them as PDF. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
-kept (December 2026).
+them as PDF. **3.12.1** (December 2026): *Sync lyrics* more precise, measured on three songs
+corrected by hand after 3.12.0: one or two words of a line left on the other side of a long
+silence go back with the rest of their line, the first where the voice comes in again; a word
+as Whisper heard it, with no attack of the voice near, a little later (0.15 s), where the voice
+most often starts it. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2
+is no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
 - Lyrics test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
@@ -441,9 +445,13 @@ of a line goes where the voice comes in again after a pause (`src/lyrics-align.j
 note that comes, somewhere 25 dB under it, the entry at the start of its rise), when Whisper
 put it earlier, in the note held at the end of the line before: the last such entry before the
 second word of its line (a line of one word: the first one a third of a second after the word
-before). It takes a minute or two for a song; the tab shows a dot meanwhile, the panel what
-Whisper is doing, and *Stop* stops it (the card is read-only meanwhile); done, the card shows
-the lyrics.
+before). Since 3.12.1 a line split by a silence of 2 s or more, one or two of its words on one
+side and the rest on the other, has those few moved to the rest (`splitLines()`: in Winter Winds
+"And my", heard at the end of the verse before an interlude, the rest of their line after it),
+and a word left where Whisper heard it, no attack of the voice near, goes 0.15 s later
+(`afterHeard()`); both told under *Lyrics test page*. It takes a minute or two for a song;
+the tab shows a dot meanwhile, the panel what Whisper is doing, and *Stop* stops it (the card
+is read-only meanwhile); done, the card shows the lyrics.
 
 **The lyrics in the card** (3.10.0 to 3.11.0: the *Lyrics* card, under the tracks; 3.12.0: a tab
 of the timeline's card, `renderStage()` in `app/app.js`). The tabs *Tracks* and *Lyrics* are over
@@ -1403,26 +1411,40 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
      Whole lines in each window, a comma after the last word of each line (the pause between
      lines, as Whisper writes one when it hears it), the word before the window read first
      (its time not kept), so that the first word is not pulled to the window's start.
-   - The times kept (the result): a word heard where it was heard (pass 1 places the start
-     of a line on its beat, where pass 2 often put it early); one not heard where pass 2
-     read it, when that falls between the words heard around it, else where pass 1 put it;
-     a word not heard that falls where the voice is silent moved to where it sings again
-     (2 s at most, never past the next word); the first word of a line, not heard, far from
-     the second (heard), brought just before it (a note held at the end of the line before
-     takes it early), unless both passes put it in the same place. Then each word on the
-     attack of the voice it starts with: the attacks are where the spectrum of the Vocals
-     track rises (spectral flux, 100 Hz to 6 kHz, frames of 32 ms every 10 ms, against its
-     own level around), where the voice sings and does not get softer (the end of a note
-     spreads the spectrum too); the words and the attacks are matched together (dynamic
-     programming: each attack one word's, in order), each word to an attack from 0.1 s
-     before its time to 0.45 s after it, the likelier the nearer to 0.15 s after it, or
-     left there. Whisper puts sung words early, often by 0.1 to 0.35 s (in the closing before
-     a consonant, at the end of the note before): measured on the Vocals tracks of two songs
-     (an acoustic one, a soul one), the words so moved land on the eighth notes of the grid
-     far more than Whisper's times (the concentration of their phase in the beat from 0.11
-     to 0.65, and from 0.09 to 0.20 for the soul one, sung more freely), and the last words
-     of the lines of the acoustic one on the downbeat they are sung on, where Whisper put
-     them a beat before.
+   - The times kept (the result): a word heard where it was heard (pass 1 places the start of a
+     line on its beat, where pass 2 often put it early); one not heard where pass 2 read it,
+     when that falls between the words heard around it, else where pass 1 put it; a word not
+     heard that falls where the voice is silent moved to where it sings again (2 s at most,
+     never past the next word); the first word of a line, not heard, far from the second
+     (heard), brought just before it (a note held at the end of the line before takes it
+     early), unless both passes put it in the same place; a line with a silence of 2 s or more
+     between two of its words (the voice not singing), one or two words on one side and more on
+     the other, those few moved to the other side (3.12.1, `splitLines()`): after the silence
+     the first where the voice comes in again (where it sings again, without an entry), the
+     others evenly up to the next word; before it evenly from the last word to where the voice
+     stops; not when one of them is placed by hand. In Winter Winds 3.12.0 left "And my" at the
+     end of the verse before the interlude, 24 and 21 beats before where they are sung. Then
+     each word on the attack of the voice it starts with: the attacks are where the spectrum of
+     the Vocals track rises (spectral flux, 100 Hz to 6 kHz, frames of 32 ms every 10 ms,
+     against its own level around), where the voice sings and does not get softer (the end of a
+     note spreads the spectrum too); the words and the attacks are matched together (dynamic
+     programming: each attack one word's, in order), each word to an attack from 0.1 s before
+     its time to 0.45 s after it, the likelier the nearer to 0.15 s after it, or left there.
+     Whisper puts sung words early, often by 0.1 to 0.35 s (in the closing before a consonant,
+     at the end of the note before): measured on the Vocals tracks of two songs (an acoustic
+     one, a soul one), the words so moved land on the eighth notes of the grid far more than
+     Whisper's times (the concentration of their phase in the beat from 0.11 to 0.65, and from
+     0.09 to 0.20 for the soul one, sung more freely), and the last words of the lines of the
+     acoustic one on the downbeat they are sung on, where Whisper put them a beat before. A
+     word heard by pass 1 that no attack took (none near it, a note sung legato) is put 0.15 s
+     later (3.12.1, `afterHeard()`, the peak of the bell above; never closer than 0.03 s to the
+     next word): on Back to Black and Rivers of Babylon corrected by hand after *Sync lyrics*
+     of 3.12.0 (their lab reports replayed on their Vocals tracks), such words in the last part
+     of a beat belonged to the next beat far more often than not: 177 words of 217 on the beat
+     of the corrected chart instead of 168 for Back to Black, 99 of 113 either way for Rivers
+     of Babylon. Not the words read by pass 2, whose times lean no way (on those songs the rule
+     made none of them right and one wrong). The voice's pitch (pYIN) did not tell the words a
+     beat off from the others, nor did the start of their vowel.
 4. **Listen and judge**: the lyrics in a box as wide as the page, under the titles of the
    sections of the project they are sung in (by most of their words), the line sung lit and
    kept in the middle as the song plays (the Vocals or any other track), its word
@@ -1430,7 +1452,8 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
    wrong; the result, pass 2 or pass 1 shown. A word is on the beat nearest to it (3.10.1;
    before, a word up to a fifth of a beat before a beat was on it). **Download the report**: a JSON file (version 3) with,
    for every word, the time kept and where it comes from (heard, a hint, read, spread; moved
-   to a line's second word, to where the voice sings, to an attack), both passes and their
+   to a line's second word, to where the voice sings, to the rest of its line past a silence,
+   to where the voice comes in, to an attack, later as Whisper hears early), both passes and their
    bar and beat; each line's section; the windows, the attacks found, the chart's options,
    the marks and the counts (no audio). **Download the chart with the lyrics**: the chord chart as the app exports it for
    MuseScore, with the options set in the app in the same browser (bars per line, Optimize,

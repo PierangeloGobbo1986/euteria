@@ -18,7 +18,10 @@
 // between the words heard around it, else where pass 1 put it; a word put
 // where the voice is silent moved to where it sings again; the first word of
 // a line, not heard, far before the second, brought near it (a note held at
-// the end of the line before took it early).
+// the end of the line before took it early). 3.12.1: the few words of a line
+// left on the far side of a long silence go to the rest of their line
+// (splitLines()); a word Whisper timed and no attack of the voice moved is
+// put a little later, where the voice most often starts it (afterHeard()).
 
 import { RealFFT, hannWindow } from "./stft.js";
 
@@ -625,6 +628,11 @@ export function voiceAttacks(samples, { rate = RATE, least = 1.5, act = null, ri
   return { hop: ATTACK_HOP, times: Float64Array.from(times), strength: Float32Array.from(strength) };
 }
 
+// How early Whisper puts a sung word (3.12.1; before, the bell of
+// snapToAttacks() alone): it hears the consonant before the note, or the end
+// of the note before.
+export const WHISPER_LEAD = 0.15; // s
+
 // The words, in order, each moved to an attack of the voice near its time,
 // or left there: the attacks chosen together (dynamic programming), each the
 // start of one word only, the words in order, so that a word does not take
@@ -639,7 +647,7 @@ export function voiceAttacks(samples, { rate = RATE, least = 1.5, act = null, ri
 // times: the words' times (s); keep (3.9.0): 1 for the words that stay
 // where they are (a line set by hand), the others in order around them.
 // -> { time, moved } (moved 1 where an attack was taken).
-export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu = 0.15, sigma = 0.25, least = 1.5, stay = 1, gap = 0.05, keep = null } = {}) {
+export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu = WHISPER_LEAD, sigma = 0.25, least = 1.5, stay = 1, gap = 0.05, keep = null } = {}) {
   const n = times.length;
   const time = new Float64Array(n);
   const moved = new Uint8Array(n);
@@ -702,6 +710,93 @@ export function snapToAttacks(times, attacks, { before = 0.1, after = 0.45, mu =
   }
   for (let i = 1; i < n; i++) if (time[i] < time[i - 1]) time[i] = time[i - 1];
   return { time, moved };
+}
+
+// The words still where Whisper heard them (3.12.1: free[q] 1, no attack of
+// the voice taken, no entry, not kept), each WHISPER_LEAD later, where the
+// voice most often starts them, never closer than `gap` to the word after it
+// (nor earlier than it was). Measured on the songs corrected by hand after
+// Sync lyrics of 3.12.0 (Back to Black, Rivers of Babylon, replayed): such a
+// word in the last part of a beat belonged far more often to the next one.
+// time: changed here. -> Uint8Array, 1 for the words moved.
+export function afterHeard(time, free, { lead = WHISPER_LEAD, gap = 0.03 } = {}) {
+  const moved = new Uint8Array(time.length);
+  for (let q = 0; q < time.length; q++) {
+    if (!free[q]) continue;
+    const t = Math.min(time[q] + lead, q + 1 < time.length ? time[q + 1] - gap : Infinity);
+    if (t > time[q]) {
+      time[q] = t;
+      moved[q] = 1;
+    }
+  }
+  return moved;
+}
+
+// A line split by a silence (3.12.1): where the voice does not sing (act.on)
+// for `silence` s or more between two of its words, its words on the side
+// with fewer of them (`few` at most) go to the other side (Winter Winds:
+// "And my" left at the end of the verse before the interlude, the rest of
+// their line after it). After the silence: the first where the voice comes in
+// again (entries: voiceEntries(); without one, where it sings again), the
+// others evenly from it to the first word after the silence; before it: evenly
+// from the last word before it to where the voice stops. A side with a word
+// kept (keep[q]) stays. time: by word (in order), changed here; lineOf: the
+// line of each. -> Uint8Array, 1 for the words moved, 2 for the first after a
+// silence (at the voice's entry: it stays there).
+export function splitLines(time, lineOf, act, entries, { silence = 2, few = 2, keep = null } = {}) {
+  const n = time.length;
+  const moved = new Uint8Array(n);
+  if (!act) return moved;
+  const hop = act.hop;
+  // The longest stretch between a and b where the voice does not sing.
+  const quiet = (a, b) => {
+    let best = null;
+    let k0 = -1;
+    const lo = Math.max(0, Math.floor(a / hop) + 1);
+    const hi = Math.min(act.on.length - 1, Math.floor(b / hop) - 1);
+    for (let k = lo; k <= hi + 1; k++) {
+      const off = k <= hi && !act.on[k];
+      if (off && k0 < 0) k0 = k;
+      else if (!off && k0 >= 0) {
+        if (!best || k - k0 > best.to - best.from) best = { from: k0, to: k };
+        k0 = -1;
+      }
+    }
+    return best && { from: best.from * hop, to: best.to * hop, len: (best.to - best.from) * hop };
+  };
+  const free = (a, b) => {
+    for (let q = a; q <= b; q++) if (keep && keep[q]) return false;
+    return true;
+  };
+  for (let i = 0; i < n; ) {
+    let j = i;
+    while (j + 1 < n && lineOf[j + 1] === lineOf[i]) j++;
+    let cut = -1;
+    let gap = null;
+    for (let q = i; q < j; q++) {
+      const s = quiet(time[q], time[q + 1]);
+      if (s && s.len >= silence && (!gap || s.len > gap.len)) [cut, gap] = [q, s];
+    }
+    const left = cut - i + 1;
+    const right = j - cut;
+    if (cut >= 0 && left < right && left <= few && free(i, cut)) {
+      const next = time[cut + 1];
+      let at = gap.to;
+      for (const e of entries) {
+        if (e < gap.to - 0.3) continue;
+        if (e < next) at = e;
+        break;
+      }
+      const step = (next - at) / left;
+      if (step > 0) for (let q = i; q <= cut; q++) [time[q], moved[q]] = [at + (q - i) * step, q === i ? 2 : 1];
+    } else if (cut >= 0 && right < left && right <= few && free(cut + 1, j)) {
+      const prev = time[cut];
+      const step = (gap.from - prev) / (right + 1);
+      if (step > 0) for (let q = cut + 1; q <= j; q++) [time[q], moved[q]] = [prev + (q - cut) * step, 1];
+    }
+    i = j + 1;
+  }
+  return moved;
 }
 
 // Where the voice comes in again after a pause (3.10.0): a stretch of 0.25 s
