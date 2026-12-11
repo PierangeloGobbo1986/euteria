@@ -10,11 +10,14 @@
 // downloaded once, then kept by the browser; nothing leaves the computer),
 // listens to the Vocals track and finds where each word starts
 // (src/lyrics.js alignLyrics()), every word from the start (3.10.0 to
-// 3.11.0: Realign kept the words placed by hand); Stop stops it. Every
-// change is a step to undo, saved with the song (manifest.music.lyrics).
+// 3.11.0: Realign kept the words placed by hand); the lines the song sings
+// that the text lacks added to it first, and said (3.13.0); Stop stops it.
+// Every change is a step to undo, saved with the song
+// (manifest.music.lyrics).
 
 import { tr, trn } from "../src/i18n.js";
-import { makeLyrics, retext, withTimes, withLanguage, languageOf, voiceOf, alignLyrics, LYRICS_LANGUAGES } from "../src/lyrics.js";
+import { makeLyrics, retext, withTimes, withLanguage, languageOf, voiceOf, alignLyrics, beatOf, LYRICS_LANGUAGES } from "../src/lyrics.js";
+import { barNumber } from "../src/grid.js";
 import { RATE } from "../src/lyrics-align.js";
 import { MODELS, loadEngine, kindFor } from "../src/whisper-engine.js";
 import { fmtSize } from "./controls.js";
@@ -42,9 +45,10 @@ const setOff = (el, off) => {
 
 export class LyricsPanel {
   // ctx: {player, lyrics() (the song's, or null), set(lyrics) (the song's
-  // lyrics now: a step), open() (whether the panel is open), busy() (the
-  // Lyrics tab's busy dot changed), shown() (the card drawn again: the box or
-  // the bars), synced() (the words just synced: the card on them)}.
+  // lyrics now: a step), grid() (the song's bars), open() (whether the panel
+  // is open), busy() (the Lyrics tab's busy dot changed), shown() (the card
+  // drawn again: the box or the bars), synced() (the words just synced: the
+  // card on them)}.
   constructor(ctx) {
     this.ctx = ctx;
     this.box = $("lyrics-text");
@@ -335,12 +339,15 @@ export class LyricsPanel {
         this.say(tr("The words changed meanwhile: sync them again."), "error");
         return;
       }
-      this.ctx.set(withTimes(now, got.final, new Set()));
+      // 3.13.0: the text with the lines added, when some were.
+      const synced = got.lyrics && got.lyrics !== lyrics ? got.lyrics : now;
+      this.ctx.set(withTimes(synced, got.final, new Set()));
       if (this.ctx.synced) this.ctx.synced(); // the card on the lyrics
       const s = Math.max(1, Math.round((performance.now() - t0) / 1000));
-      const words = lyrics.words.length;
-      if (got.refineError) this.say(tr("Synced in {s} s from what Whisper heard alone (it could not read the words: {error}). Check them as the song plays.", { s, error: got.refineError }), "error");
-      else this.say(`${trn(words, "{n} word synced in {s} s.", "{n} words synced in {s} s.", { s })} ${tr("Check them as the song plays: drag a word to the beat where it is sung.")}`, "ok");
+      const words = synced.words.length;
+      const added = this.addedText(synced, got);
+      if (got.refineError) this.say(`${tr("Synced in {s} s from what Whisper heard alone (it could not read the words: {error}). Check them as the song plays.", { s, error: got.refineError })}${added ? ` ${added}` : ""}`, "error");
+      else this.say(`${trn(words, "{n} word synced in {s} s.", "{n} words synced in {s} s.", { s })}${added ? ` ${added}` : ""} ${tr("Check them as the song plays: drag a word to the beat where it is sung.")}`, "ok");
     } catch (e) {
       if (player.song !== song) return; // another song meanwhile: said nothing of it
       if (e && e.name === "AbortError") this.say(tr("Sync stopped."));
@@ -351,5 +358,39 @@ export class LyricsPanel {
       this.render();
       this.ctx.shown();
     }
+  }
+
+  // The lines the sync added (3.13.0), as said: each, or the same line added
+  // over and over once with how many times, with the bar of its first word
+  // (the time, without bars); four at most. "" when none.
+  addedText(lyrics, got) {
+    const list = got.added || [];
+    if (!list.length) return "";
+    const grid = this.ctx.grid ? this.ctx.grid() : null;
+    const where = (line) => {
+      const [lo, hi] = lyrics.spans[line];
+      let t = NaN;
+      for (let i = lo; i <= hi && !Number.isFinite(t); i++) t = got.final[i];
+      if (!Number.isFinite(t)) return "";
+      if (grid && grid.bars.length) {
+        const { bar } = beatOf(grid, t);
+        if (bar >= 0) return tr("bar {n}", { n: barNumber(grid, bar) });
+      }
+      return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+    };
+    const groups = [];
+    list.forEach(({ line }, k) => {
+      const text = lyrics.lines[line].text;
+      const last = groups[groups.length - 1];
+      if (last && last.text === text && list[k - 1].line === line - 1) last.times++;
+      else groups.push({ text, times: 1, line });
+    });
+    const shown = groups.slice(0, 4).map((g) => {
+      const at = where(g.line);
+      const what = g.times > 1 ? `“${g.text}” ×${g.times}` : `“${g.text}”`;
+      return at ? `${what} (${at})` : what;
+    });
+    const all = `${shown.join(", ")}${groups.length > 4 ? ", …" : ""}`;
+    return trn(list.length, "Added {n} line the song sings and the text lacked: {lines}. Undo takes it away.", "Added {n} lines the song sings and the text lacked: {lines}. Undo takes them away.", { lines: all });
   }
 }

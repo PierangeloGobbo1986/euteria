@@ -43,8 +43,13 @@ them as PDF. **3.12.1** (December 2026): *Sync lyrics* more precise, measured on
 corrected by hand after 3.12.0: one or two words of a line left on the other side of a long
 silence go back with the rest of their line, the first where the voice comes in again; a word
 as Whisper heard it, with no attack of the voice near, a little later (0.15 s), where the voice
-most often starts it. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2
-is no longer kept (December 2026).
+most often starts it. **3.13.0** (December 2026): *Sync lyrics* adds the lines the song sings
+that the text lacks (a line sung again, a chorus written once, words found nowhere in the
+text), says which and at which bar, and *Undo* takes them away; in *Text and chords* every line
+starts with the bar line of its first word's bar (its pickup after it), the bars without words
+staying at the end of the line before; the tools' tab *Lyrics* between *Bars and chords* and
+*Tracks*. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
+kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
 - Lyrics test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
@@ -424,7 +429,8 @@ On for a song with lyrics; without bars or times, their lines.
 
 **The lyrics** (3.9.0; 3.10.0: shown in a card, `app/lyrics-sheet.js`, under the tracks until
 3.11.0, since 3.12.0 the tab *Lyrics* of the timeline's card; their tools in the tab *Lyrics*,
-after *Tracks*, on a computer only, `app/lyrics-panel.js`; `src/lyrics.js`).
+between *Bars and chords* and *Tracks* (3.13.0; before, after *Tracks*), on a computer only,
+`app/lyrics-panel.js`; `src/lyrics.js`).
 In the tab, *Edit text* opens in the card a box for the words of the song, pasted from
 anywhere: a line per line sung, a blank line between verses (the box is open while the song
 has none); *Done* keeps them, and so does leaving the box. *Sync lyrics* (3.12.0; before:
@@ -449,9 +455,18 @@ before). Since 3.12.1 a line split by a silence of 2 s or more, one or two of it
 side and the rest on the other, has those few moved to the rest (`splitLines()`: in Winter Winds
 "And my", heard at the end of the verse before an interlude, the rest of their line after it),
 and a word left where Whisper heard it, no attack of the voice near, goes 0.15 s later
-(`afterHeard()`); both told under *Lyrics test page*. It takes a minute or two for a song;
-the tab shows a dot meanwhile, the panel what Whisper is doing, and *Stop* stops it (the card
-is read-only meanwhile); done, the card shows the lyrics.
+(`afterHeard()`); both told under *Lyrics test page*. Since 3.13.0 the lines the song sings
+that the text lacks are added to it before the words are placed (lyrics found online often
+write a line sung again, or a chorus, once; the score of a specific recording needs them all):
+a line sung again where most of its words are heard, first the lines just before or after
+where it goes, else lines from elsewhere in the text, else five or more words heard in a row
+that the text has nowhere, as Whisper wrote them (`missingLines()`, told under *Lyrics test
+page*). The text keeps the priority (nothing is ever taken away); the message after the sync
+says the lines added and the bar of each ("Added 4 lines the song sings and the text lacked:
+“Oh you bloody mother fucking asshole” ×2 (bar 72), …"), and *Undo* takes them away with the
+times. It takes a minute or two for a song; the tab shows a dot meanwhile, the panel what
+Whisper is doing, and *Stop* stops it (the card is read-only meanwhile); done, the card shows
+the lyrics.
 
 **The lyrics in the card** (3.10.0 to 3.11.0: the *Lyrics* card, under the tracks; 3.12.0: a tab
 of the timeline's card, `renderStage()` in `app/app.js`). The tabs *Tracks* and *Lyrics* are over
@@ -482,11 +497,16 @@ shows the song instead as a song book or a chord site writes it (*Bars* back; th
 per line sung (`textRows()` in `app/lyrics-sheet.js`), its words on the left, on the same beats
 as in the bars, each chord over the beat it starts on: over the word sung there, or over a space
 where no word starts. In a line a chord is shown where it changes, the first in the row even
-the same as before, and those of a bar without its words; a bar line where each bar starts,
-so the words sung before the first bar line (the pickup) come first ("By the rivers of |
-Babylon"). A line runs from its first word to the end of the bar of its last word (or to the
-next line, when it starts in that bar), from the start of its first bar instead when a chord
-changes there before the first word. The bars without words between two lines: one or two, in
+the same as before, and those of a bar without its words; a bar line where each bar starts.
+A line runs from the bar line of the bar of its first word (3.13.0: always; the pickup after
+it, the chord of the bar over the space before it: "| C And | C my head told | G my heart") to
+the end of the bar of its last word (or to the next line, when it starts in that bar). A bar
+shared by two lines (the end of one, the pickup of the next) is in both rows, each with its
+own words: the second row starts with its bar line again and the chord playing over its first
+word ("| C Oh the | G warmth in your"). Before 3.13.0 a line started from its first word when
+the chord ran on into its bar, without the bar line: the pickup first ("By the rivers of |
+Babylon"), and a pickup in a bar of its own left that bar's line out. The bars without words
+between two lines: one or two, in
 the section of the line before, at the end of its row; more, rows of their chords ("| G | G | D
 | D |"), one for each section; so too the bars before the first line (not those before the
 first chord or word) and after the last (up to the last chord). The sections' titles over their
@@ -1406,6 +1426,28 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
      kept when it falls in order between the words matched around it (a word heard
      otherwise anywhere else is no hint: among seven lines of one word, it could be any of
      them).
+   - The lines missing (3.13.0, `missingLines()` in `src/lyrics-align.js`): before the words
+     are placed, the text is compared with the words heard, and the lines the song sings
+     that it lacks are added, one at a time, each the copy that raises most the score of that
+     lining up (computed for every place a copy could go from the lining up before and after
+     that place, done once): by 6 at least and by 1 for each word copied (about half its
+     words heard there; a word matched gains about 2.5). First the line or lines, up to four,
+     just before or just after where it goes, sung again (a line the text already repeats:
+     one more after them, the likeliest; then the lines before, then those after); else up to
+     eight lines from elsewhere in the text (a chorus written once), 3 more needed, where 3
+     or more words heard between two lines are not matched. Last, five or more words heard in
+     a row that match nothing, between two lines (or within one, when they are its end sung
+     again): lines of their own as Whisper wrote them, one each time a phrase comes again,
+     else split where the voice pauses 0.8 s or more. Not when words are kept where they are
+     (`fixed`). Measured on the lab reports of three songs corrected by hand: on Bloody Mother
+     Fucking Asshole (a line of the bridge sung four times, written twice; the last line sung
+     three times, written once) it adds just the four lines missing, the text then word for
+     word that of the corrected chart (315 words), and the words of the bridge no longer 3 to 8
+     beats off; on Rivers of Babylon and Back to Black, whose texts are whole, nothing. With
+     parts taken out of their texts (Rivers' second verse, half a chorus of Back to Black, the
+     second chorus of Bloody, its two lines "To a different beat") it puts them back; where
+     Whisper hears nothing (the seven "Black" of Back to Black's bridge) it cannot. The report
+     says the lines added (`added`: their index, `near`, `far` or `heard`).
    - Pass 2: Whisper reads the lyrics themselves over the voice (the words given to its
      decoder, a window at a time, from the times of pass 1) and says where each starts.
      Whole lines in each window, a comma after the last word of each line (the pause between
@@ -1450,17 +1492,19 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
    kept in the middle as the song plays (the Vocals or any other track), its word
    underlined; a click on a line plays from just before it; each line marked right or
    wrong; the result, pass 2 or pass 1 shown. A word is on the beat nearest to it (3.10.1;
-   before, a word up to a fifth of a beat before a beat was on it). **Download the report**: a JSON file (version 3) with,
-   for every word, the time kept and where it comes from (heard, a hint, read, spread; moved
-   to a line's second word, to where the voice sings, to the rest of its line past a silence,
-   to where the voice comes in, to an attack, later as Whisper hears early), both passes and their
-   bar and beat; each line's section; the windows, the attacks found, the chart's options,
-   the marks and the counts (no audio). **Download the chart with the lyrics**: the chord chart as the app exports it for
+   before, a word up to a fifth of a beat before a beat was on it). The lines added (3.13.0)
+   are put in the lyrics' box too, and said. **Download the report**: a JSON file (version 4;
+   3 before 3.13.0) with, for every word, the time kept and where it comes from (heard, a
+   hint, read, spread; moved to a line's second word, to where the voice sings, to the rest of
+   its line past a silence, to where the voice comes in, to an attack, later as Whisper hears
+   early), both passes and their bar and beat; each line's section; the lines added; the
+   words heard; the windows, the attacks found, the chart's options, the marks and the counts
+   (no audio). **Download the chart with the lyrics**: the chord chart as the app exports it for
    MuseScore, with the options set in the app in the same browser (bars per line, Optimize,
    Repeats), and each word under the beat it starts on (`src/musicxml.js`, below).
 
-Code: `src/lyrics-align.js` (pure functions: the lyrics, the lining up, the singing, the
-windows, the times kept, the attacks of the voice, the section of each line),
+Code: `src/lyrics-align.js` (pure functions: the lyrics, the lining up, the lines missing, the
+singing, the windows, the times kept, the attacks of the voice, the section of each line),
 `src/whisper-engine.js` (Transformers.js), both in `lab/` until 3.9.0; `src/lyrics.js` (the
 two passes and the times kept, `alignLyrics()`; the times kept were, from 3.10.0 to 3.11.0,
 those of the words placed by hand, for the app's *Realign*),

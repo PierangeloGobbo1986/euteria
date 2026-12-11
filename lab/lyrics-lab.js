@@ -4,7 +4,8 @@
 // voice (pass 2); the times kept from the two (src/lyrics-align.js
 // finalTimes), each moved to the attack of the voice it starts with
 // (snapToAttacks), are the result: src/lyrics.js alignLyrics(), as the app
-// aligns them (3.9.0, the Lyrics tab). The lines light up as the song plays, under the
+// aligns them (3.9.0, the Lyrics tab; 3.13.0: with the lines the song sings
+// that the text lacks added to it, in the box too). The lines light up as the song plays, under the
 // sections of the project they are sung in, each line is judged right or
 // wrong, and a report (times and counts, no audio) is downloaded. The chord
 // chart of the app (its options as set in the app, in this browser) with the
@@ -190,7 +191,7 @@ async function showSize() {
 
 async function run() {
   const song = state.song;
-  const { lines, words } = lyricWords();
+  const { lines } = lyricWords();
   if (!song || !lines.length) return;
   stop();
   $("run").disabled = true;
@@ -236,11 +237,15 @@ async function run() {
     if (got.refineError) console.error(got.refineError);
     const times = { load, ...got.times };
     times.total = (performance.now() - t0) / 1000;
+    // 3.13.0: the lines the song sings that the text lacked, added to it.
+    const synced = got.lyrics || lyricWords().lyrics;
+    if (got.added && got.added.length) $("lyrics").value = synced.text;
     state.result = {
       language,
       engine: engine.info,
-      lines,
-      words,
+      lines: synced.lines,
+      words: synced.words,
+      added: got.added || [],
       heard: got.heard.heard,
       known: got.known,
       matchedPairs: got.matched,
@@ -260,7 +265,9 @@ async function run() {
     state.shown = "final";
     $("pass").replaceChildren(...SHOWN.filter(([k]) => k !== "2" || p2).map(([k, label]) => new Option(label, k)));
     $("pass").value = "final";
-    status(refineError ? `Fatto, ma la passata 2 non è riuscita: ${refineError}` : `Fatto in ${Math.round(times.total)} s.`, !!refineError);
+    const n = state.result.added.length;
+    const more = n ? ` ${n === 1 ? "Aggiunta 1 riga" : `Aggiunte ${n} righe`} che il testo non aveva: ${state.result.added.map((a) => `«${synced.lines[a.line].text}»`).join(", ")}.` : "";
+    status((refineError ? `Fatto, ma la passata 2 non è riuscita: ${refineError}` : `Fatto in ${Math.round(times.total)} s.`) + more, !!refineError);
     render();
   } catch (e) {
     console.error(e);
@@ -507,7 +514,7 @@ function report() {
   state.shown = shown;
   const data = {
     page: "EUTERIA lab, testo",
-    version: 3,
+    version: 4, // 4 (3.13.0): added, the lines the text lacked
     date: new Date().toISOString(),
     browser: navigator.userAgent,
     song: { title: song.title, track: state.voice && state.voice.key, duration: r2(song.duration), bpm: grid ? grid.bpm : null, meter: grid ? grid.meter : null, bars: grid ? grid.bars.length : 0, sung_s: r2(r.sung), attacks: r.attacks },
@@ -524,6 +531,7 @@ function report() {
       2: Object.fromEntries(state.marks[2]),
     },
     lines: r.lines.map((l) => l.text),
+    added: r.added.map((a) => ({ line: a.line, how: a.how })),
     parts: sung ? sung.parts.map((s) => (s >= 0 ? sung.titles[s] : null)) : null,
     words,
     heard: r.heard.map((h) => ({ w: h.text, s: r2(h.start), e: r2(h.end) })),

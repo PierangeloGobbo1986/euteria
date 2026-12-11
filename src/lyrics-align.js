@@ -168,6 +168,217 @@ export function alignWords(pasted, heard) {
   return { pairs, anchors, weak, score: top };
 }
 
+// Lines the song sings that the text pasted lacks (3.13.0): lyrics found
+// online often write a line sung again, or a chorus, once. Found from the
+// words heard (pass 1), before the words are placed; the text keeps the
+// priority: a line is added only where most of it is heard, none is taken
+// away. One copy at a time, the one that raises most the score of the lining
+// up of the words pasted with those heard (alignWords()), by `least` at least
+// and by `perWord` a word copied (about half its words heard there): first the
+// line or lines (up to `near`) just before or just after where it goes, sung
+// again (a line sung over and over: one more of it, after them, the likeliest;
+// then the lines before, then those after); else up to `block` lines from
+// elsewhere in the text (a chorus written once), `far` more needed, where the
+// words heard between two lines are not matched (3 or more). Then the words
+// heard in a row, `run` or more between two lines (or within one: the end of
+// the line sung again), that nothing pasted matches: lines of their own as
+// Whisper wrote them (words sung again and again: a line each time; else
+// split where the voice pauses `pause` s or more). On the
+// songs corrected by hand (Bloody Mother
+// Fucking Asshole: a line of the bridge sung four times, written twice; the
+// last line sung three times, written once) it adds just the lines missing;
+// on those whose text is whole (Rivers of Babylon, Back to Black), none;
+// with whole parts taken out of their texts (a verse, a chorus, a line sung
+// twice), it puts them back.
+// lines: the keys of the words of each line pasted ([[key]]); heard: the keys
+// of the words heard, in order; starts: their start times (s). -> {order,
+// added}: the lines of the text with those added, in order: {line} a line
+// pasted (its index), {line, copy: "near" | "far"} a copy of one, {heard:
+// [j]} the words heard j; added: how many lines added.
+export function missingLines(lines, heard, starts, { perWord = 1, least = 6, far = 3, near = 4, block = 8, run = 5, pause = 0.8, most = 40 } = {}) {
+  const m = heard.length;
+  let order = lines.map((_, l) => ({ line: l }));
+  if (!m || !lines.length) return { order, added: 0 };
+  const keysOf = (o) => (o.heard ? o.heard.map((j) => heard[j]) : lines[o.line]);
+  const same = (a, b) => !!a && !!b && !a.heard && !b.heard && lines[a.line].join(" ") === lines[b.line].join(" ");
+  // The score of a key against each word heard, once.
+  const rows = new Map();
+  const scores = (key) => {
+    let r = rows.get(key);
+    if (!r) {
+      r = new Float64Array(m);
+      for (let j = 0; j < m; j++) r[j] = score(likeness(key, heard[j]));
+      rows.set(key, r);
+    }
+    return r;
+  };
+  // A word pasted more: the row of the lining up after it (the words heard
+  // after the last one matched free: the last column carried on).
+  const step = (prev, key, out) => {
+    const s = scores(key);
+    out[0] = 0;
+    for (let j = 1; j <= m; j++) {
+      const a = prev[j - 1] + s[j - 1];
+      const b = prev[j] + GAP;
+      const c = out[j - 1] + GAP;
+      out[j] = a >= b ? (a >= c ? a : c) : b >= c ? b : c;
+    }
+    if (prev[m] > out[m]) out[m] = prev[m];
+    return out;
+  };
+  const total = (f, b) => {
+    let t = -Infinity;
+    for (let j = 0; j <= m; j++) if (f[j] + b[j] > t) t = f[j] + b[j];
+    return t;
+  };
+  const spare = [new Float64Array(m + 1), new Float64Array(m + 1)];
+  let added = 0;
+  while (added < most) {
+    const keys = order.flatMap(keysOf);
+    const n = keys.length;
+    const startOf = [];
+    let p = 0;
+    for (const o of order) {
+      startOf.push(p);
+      p += keysOf(o).length;
+    }
+    startOf.push(p);
+    // Forward: the words pasted up to i against the words heard up to j;
+    // backward: from i and from j on (the ends free).
+    const F = [new Float64Array(m + 1)];
+    for (let i = 0; i < n; i++) F.push(step(F[i], keys[i], new Float64Array(m + 1)));
+    const B = new Array(n + 1);
+    B[n] = new Float64Array(m + 1);
+    for (let i = n - 1; i >= 0; i--) {
+      const s = scores(keys[i]);
+      const row = new Float64Array(m + 1);
+      const nx = B[i + 1];
+      for (let j = m - 1; j >= 0; j--) {
+        const a = nx[j + 1] + s[j];
+        const b = nx[j] + GAP;
+        const c = row[j + 1] + GAP;
+        row[j] = a >= b ? (a >= c ? a : c) : b >= c ? b : c;
+      }
+      B[i] = row;
+    }
+    const base = total(F[n], B[n]);
+    // The words heard not matched between the lines (a copy from far only
+    // where there are some).
+    const used = new Uint8Array(m);
+    const lineOfWord = [];
+    order.forEach((o, e) => keysOf(o).forEach(() => lineOfWord.push(e)));
+    const lo = new Array(order.length).fill(Infinity);
+    const hi = new Array(order.length).fill(-Infinity);
+    for (const [i, j, sim] of alignWords(keys, heard).pairs) {
+      if (sim < SAME) continue;
+      used[j] = 1;
+      const e = lineOfWord[i];
+      lo[e] = Math.min(lo[e], j);
+      hi[e] = Math.max(hi[e], j);
+    }
+    const free = new Int32Array(m + 1); // words heard not matched before j
+    for (let j = 0; j < m; j++) free[j + 1] = free[j] + (used[j] ? 0 : 1);
+    const gapAt = (L) => {
+      let a = -1;
+      for (let e = 0; e <= L; e++) a = Math.max(a, hi[e]);
+      let b = m;
+      for (let e = L + 1; e < order.length; e++) b = Math.min(b, lo[e]);
+      return b > a + 1 ? free[b] - free[a + 1] : 0;
+    };
+    let top = null;
+    const consider = (L, a, b, kind) => {
+      let words = 0;
+      for (let e = a; e <= b; e++) words += keysOf(order[e]).length;
+      if (!words) return;
+      const at = startOf[L + 1];
+      let row = F[at];
+      let k = 0;
+      for (let e = a; e <= b; e++) for (const key of keysOf(order[e])) row = step(row, key, spare[k++ % 2]);
+      const d = total(row, B[at]) - base;
+      const need = perWord * words + (kind === "far" ? far : 0);
+      if (d < least || d < need) return;
+      let bonus = 0;
+      if (kind !== "far") {
+        let again = true;
+        for (let e = a; e <= b; e++) if (!same(order[e], order[L]) && !same(order[e], order[L + 1])) again = false;
+        if (again && (same(order[L], order[L - 1]) || same(order[L + 1], order[L + 2]) || b > a)) bonus = 2;
+        else if (kind === "before") bonus = 1;
+      }
+      const v = d - need + bonus;
+      if (!top || v > top.v) top = { v, L, a, b, kind };
+    };
+    for (let L = -1; L < order.length; L++) {
+      if (L >= 0 && same(order[L], order[L + 1])) continue; // within a line sung over and over: after it
+      for (let k = 0; k < near; k++) {
+        if (L - k >= 0) consider(L, L - k, L, "before");
+        if (L + 1 + k < order.length) consider(L, L + 1, L + 1 + k, "after");
+      }
+      if (gapAt(L) < 3) continue;
+      for (let a = 0; a < order.length; a++) {
+        for (let b = a; b < Math.min(order.length, a + block); b++) if (b !== L && a !== L + 1 && !(a <= L && L < b)) consider(L, a, b, "far");
+      }
+    }
+    if (!top) break;
+    const copies = order.slice(top.a, top.b + 1).map((o) => ({ line: o.line, copy: top.kind === "far" ? "far" : "near" }));
+    order = [...order.slice(0, top.L + 1), ...copies, ...order.slice(top.L + 1)];
+    added += copies.length;
+  }
+  // The words heard that nothing pasted matches, `run` or more in a row
+  // between two lines.
+  const keys = order.flatMap(keysOf);
+  const used = new Int32Array(m).fill(-1); // the line each word heard is matched in
+  const lineOfWord = [];
+  order.forEach((o, e) => keysOf(o).forEach(() => lineOfWord.push(e)));
+  for (const [i, j, sim] of alignWords(keys, heard).pairs) if (sim >= SAME) used[j] = lineOfWord[i];
+  const inserts = []; // [after the line e, the words heard]
+  for (let j = 0; j < m; ) {
+    if (used[j] >= 0) {
+      j++;
+      continue;
+    }
+    let k = j;
+    while (k < m && used[k] < 0) k++;
+    const before = j > 0 ? used[j - 1] : -1; // the line of the word matched before (its line: -1 none)
+    const after = k < m ? used[k] : order.length;
+    // Within a line (its words matched before and after them): only the end
+    // of the line sung again (Bloody: "Who've been stamping their feet to a
+    // different beat", then "To a different beat" twice; the line's end
+    // matched to the last time), then after the line.
+    let within = before === after;
+    if (within && k - j >= run) {
+      const tail = [];
+      for (let q = k; q < m && (used[q] === before || used[q] < 0); q++) if (used[q] === before) tail.push(heard[q]);
+      let like = 0;
+      for (let q = j; q < k; q++) if (tail.some((t) => likeness(heard[q], t) >= SAME)) like++;
+      if (like >= 0.6 * (k - j)) within = false;
+    }
+    if (k - j >= run && !within) {
+      // A line sung again and again: a line each time; else split where the
+      // voice pauses.
+      const len = k - j;
+      let period = 0;
+      for (let P = 2; P <= len / 2 && !period; P++) {
+        let alike = 0;
+        for (let q = j; q + P < k; q++) if (likeness(heard[q], heard[q + P]) >= SAME) alike++;
+        if (alike >= 0.8 * (len - P)) period = P;
+      }
+      let piece = [j];
+      for (let q = j + 1; q < k; q++) {
+        if (period ? (q - j) % period === 0 : starts[q] - starts[q - 1] >= pause) {
+          inserts.push([before, piece]);
+          piece = [];
+        }
+        piece.push(q);
+      }
+      inserts.push([before, piece]);
+    }
+    j = k;
+  }
+  inserts.forEach(([e, js], k) => order.splice(e + 1 + k, 0, { heard: js })); // in order: after those added before
+  added += inserts.length;
+  return { order, added };
+}
+
 // Where the voice sings: frames of HOP s, loud against the track's own quiet
 // and loud (gaps under 0.3 s closed, sounds under 0.15 s left out). cum[k]:
 // seconds of singing before frame k.

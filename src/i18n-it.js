@@ -903,7 +903,7 @@ export const IT = {
   "The words missing, written on this beat": "Le parole mancanti, scritte su questo movimento",
   "Sync": "Sincronizza",
   "Sync lyrics": "Sincronizza testo",
-  "Whisper listens to the Vocals track and puts each word on the beat where it starts, every word from the start (on this computer: nothing leaves it)": "Whisper ascolta la traccia Voce e mette ogni parola sul movimento in cui inizia, rifacendole tutte da capo (su questo computer: non ne esce niente)",
+  "Whisper listens to the Vocals track and puts each word on the beat where it starts, every word from the start, adding the lines the song sings that the text lacks (on this computer: nothing leaves it)": "Whisper ascolta la traccia Voce e mette ogni parola sul movimento in cui inizia, rifacendole tutte da capo, e aggiunge le righe che il brano canta e il testo non ha (su questo computer: non ne esce niente)",
   "Paste or change the words in the Lyrics tab of the card: a line per line sung, a blank line between verses": "Incolla o cambia le parole nella scheda Testo del riquadro: una riga per ogni verso cantato, una riga vuota tra le strofe",
   "In the Lyrics tab of the card: drag a word to the beat where it is sung, double-click where words are missing to write them.": "Nella scheda Testo del riquadro: trascina una parola sul movimento in cui è cantata, fai doppio clic dove mancano parole per scriverle.",
   "What the card shows": "Cosa mostra il riquadro",
@@ -912,4 +912,8 @@ export const IT = {
   "Text and chords (PDF): the words of the song in lines, the chords over them and a bar line where each bar starts, as Text and chords shows them in the Lyrics tab of the card, on white pages to print or to save as PDF (Save as PDF, in the print window); handy for whoever sings.": "Testo e accordi (PDF): le parole del brano in righe, gli accordi sopra e una stanghetta dove inizia ogni battuta, come le mostra Testo e accordi nella scheda Testo del riquadro, su pagine bianche da stampare o da salvare in PDF (Salva come PDF, nella finestra di stampa); comodo per chi canta.",
   "Text and chords (PDF)": "Testo e accordi (PDF)",
   "The words of the song with the chords over them, as Text and chords shows them, on white pages: to print or to save as PDF (in the print window)": "Le parole del brano con gli accordi sopra, come le mostra Testo e accordi, su pagine bianche: da stampare o da salvare in PDF (nella finestra di stampa)",
+  // 3.13.0: the lines the song sings that the text lacked, added by Sync lyrics.
+  "Added {n} line the song sings and the text lacked: {lines}. Undo takes it away.": "Aggiunta {n} riga che il brano canta e il testo non aveva: {lines}. Annulla la toglie.",
+  "Added {n} lines the song sings and the text lacked: {lines}. Undo takes them away.": "Aggiunte {n} righe che il brano canta e il testo non aveva: {lines}. Annulla le toglie.",
+  "bar {n}": "battuta {n}",
 };

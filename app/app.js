@@ -3199,6 +3199,7 @@ function wireLyrics() {
       player,
       lyrics: () => app.lyrics,
       set: setLyrics,
+      grid: () => app.grid,
       open: lyricsOpen,
       busy: scheduleUi,
       // The card drawn again; the box for the words open: the card on the lyrics.
@@ -4931,7 +4932,8 @@ function updateUi() {
 // ----- the ribbon: the tabs of the song's tools ------------------------------------------
 //
 // Over the song's name (app/ribbon.js): Song analysis, Tempo and key,
-// Metronome, Lyrics (3.9.0), Recording, File export and sharing. Each tab
+// Metronome, Bars and chords, Lyrics (3.9.0; 3.13.0: before Tracks), Tracks,
+// Recording, File export and sharing, Help. Each tab
 // says what its panel is doing: the tempo and the key changed, the
 // metronome on, a take being recorded, a detection, a separation, an
 // alignment of the lyrics or an export running.

@@ -16,7 +16,9 @@
 // sung, its words on the left, the chord over the word it changes on (over a
 // space where no word starts with it; the first in the row, and those of a
 // bar without words, even the same as before), a bar line where each bar
-// starts (the words sung before it, the pickup, first); the bars between the
+// starts; each row of a line from the bar line of the bar of its first word
+// (3.13.0: the pickup after it; a bar shared with the line before, its bar
+// line again and the chord playing over the first word); the bars between the
 // lines, one or two at the end of the line before, more a row of their
 // chords; the sections' titles over their first rows. As the song plays the
 // word sung is gold and its bar lit.
@@ -462,18 +464,22 @@ export class LyricsSheet {
       const bar = slots.bar[q];
       const k = slots.slot[q];
       const fresh = q >= row.from;
-      if (fresh && k === 0) {
+      // A line starts with its bar line (3.13.0), that of a bar shared with
+      // the line before too.
+      if (k === 0 && (fresh || (line && q === row.lo))) {
         const b = document.createElement("span");
         b.className = "lt-bl";
         b.dataset.bar = String(bar);
         b.dataset.slot = "0";
         piece(bar).append(b);
       }
-      const text = fresh ? chord[q] : "";
+      const ws = words.get(q);
+      // In a row starting in a bar shared with the line before: over its
+      // first word the chord playing there (3.13.0).
+      const text = fresh ? chord[q] || (line && !shown && ws && row.lo < row.from ? before[q] : "") : "";
       // In a line: a chord where it changes, the first in the row, those of
       // a bar without its words; in a row of chords: each.
       const show = !!text && (!line || !shown || text !== before[q] || !sung.has(bar));
-      const ws = words.get(q);
       if (!show && !ws) continue;
       if (show) shown = true;
       const cell = document.createElement("span");
@@ -1131,12 +1137,11 @@ export function textRows(lyrics, slots, g, chord, before, sections) {
       gap(slots.bar[pos], barA - 1);
       pos = slots.first[barA];
     }
-    let start = Math.min(a, pos);
-    if (pos < a) {
-      let change = false;
-      for (let q = pos; q < a; q++) if (chord[q] && chord[q] !== before[q]) change = true;
-      if (!change) start = a;
-    }
+    // From the start of the bar of its first word (3.13.0: always; before,
+    // from the word itself when the chord ran on, the bar line nowhere): a
+    // bar shared with the line before (its end, this line's start) in both
+    // rows, each with its own words.
+    const start = slots.first[barA];
     const next = l + 1 < spans.length ? g[spans[l + 1][0]] : count;
     const end = Math.max(b, Math.min(barEnd(slots.bar[b]), next - 1));
     const home = slots.slot[a] === 0 || slots.bar[a] + 1 > slots.bar[end] ? slots.bar[a] : slots.bar[a] + 1;

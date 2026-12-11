@@ -24,7 +24,7 @@
 // words placed by hand listed (hand; 3.9.0: fixed, the lines set by hand,
 // read as their words); keepBeats() puts them on the beats they were on.
 
-import { parseLyrics, wordKey, alignWords, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks, voiceEntries, lineEntries, splitLines, afterHeard } from "./lyrics-align.js";
+import { parseLyrics, wordKey, alignWords, missingLines, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks, voiceEntries, lineEntries, splitLines, afterHeard } from "./lyrics-align.js";
 import { barAt, barLength, slotTimes, barSlotCount } from "./grid.js";
 import { sectionTitles } from "./sections.js";
 
@@ -909,15 +909,18 @@ const stopped = () => {
 // for Realign), the others placed in order around them; heard: pass 1 as a
 // run before left it
 // on the same voice in the same language ({heard, windows}), not heard
-// again; refine: pass 2; onStep({pass, k, of, from, to}) before each window
-// Whisper takes; signal: an AbortSignal (an AbortError at the next window).
-// -> {language, final (by word), p1, p2 (null without pass 2), how, known,
-// heard ({heard, windows}: for a run after), windows2, refineError, times
-// (s: pass1, pass2, total), matched}.
-export async function alignLyrics({ lyrics, voice, engine, duration, language = "", fixed = null, heard: earlier = null, refine = true, onStep = () => {}, signal = null }) {
+// again; refine: pass 2; expand (3.13.0): the lines the song sings that the
+// text lacks added to it first (missingLines(); not with times fixed);
+// onStep({pass, k, of, from, to}) before each window Whisper takes; signal:
+// an AbortSignal (an AbortError at the next window). -> {lyrics (those the
+// times are for: the text with the lines added, or the same), added (the
+// lines added: [{line, how: "near" | "far" | "heard"}], their indices in
+// lyrics), language, final (by word), p1, p2 (null without pass 2), how,
+// known, heard ({heard, windows}: for a run after), windows2, refineError,
+// times (s: pass1, pass2, total), matched}.
+export async function alignLyrics({ lyrics, voice, engine, duration, language = "", fixed = null, heard: earlier = null, refine = true, expand = true, onStep = () => {}, signal = null }) {
   const t0 = now();
   const times = {};
-  const words = lyrics.words;
   language = language || languageOf(lyrics);
   const { samples, act, attacks } = voice;
   const check = () => {
@@ -943,13 +946,27 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
   }
   check();
   times.pass1 = (now() - t1) / 1000;
+  const heardKeyed = heard.map((h) => ({ ...h, key: wordKey(h.text) })).filter((h) => h.key);
+  // The lines the song sings that the text lacks, added (3.13.0).
+  let added = [];
+  if (expand && !(fixed && fixed.some(Number.isFinite))) {
+    const plan = missingLines(
+      lyrics.lines.map((l) => l.words.map((w) => w.key).filter(Boolean)),
+      heardKeyed.map((h) => h.key),
+      heardKeyed.map((h) => h.start),
+    );
+    if (plan.added) {
+      lyrics = makeLyrics(textWith(lyrics, plan.order, heardKeyed), { language: lyrics.language });
+      added = plan.order.map((o, line) => ({ line, how: o.heard ? "heard" : o.copy })).filter((x) => x.how);
+    }
+  }
+  const words = lyrics.words;
   const keyed = [];
   words.forEach((w, i) => {
     if (w.key) keyed.push(i);
   });
   const keys = keyed.map((i) => words[i].key);
   const lineOf = keyed.map((i) => words[i].line);
-  const heardKeyed = heard.map((h) => ({ ...h, key: wordKey(h.text) })).filter((h) => h.key);
   const { anchors, weak, pairs } = alignWords(keys, heardKeyed.map((h) => h.key));
 
   // The times kept (fixed) where they are (as if heard there), the words
@@ -1079,5 +1096,41 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
   // Punctuation alone: with the word after it.
   for (const arr of [p1, p2, final]) if (arr) punctuation(words, arr);
   times.total = (now() - t0) / 1000;
-  return { language, final, p1, p2, how, known, heard: { heard, windows: windows1 }, windows2, refineError, times, matched: pairs.length };
+  return { lyrics, added, language, final, p1, p2, how, known, heard: { heard, windows: windows1 }, windows2, refineError, times, matched: pairs.length };
+}
+
+// The text of the lyrics with the lines added (3.13.0, missingLines()'s
+// order): each where it goes, after the line before it in the same stanza;
+// the words heard as Whisper wrote them (no punctuation around them, the
+// first with a capital).
+function textWith(lyrics, order, heard) {
+  const raw = lyrics.text.replace(/\r\n?/g, "\n").split("\n");
+  const rawOf = [];
+  raw.forEach((r, k) => {
+    if (r.replace(/\s+/g, " ").trim()) rawOf.push(k);
+  });
+  const after = new Map(); // a line pasted (-1: before the first) -> the lines added after it
+  let last = -1;
+  for (const o of order) {
+    if (!o.heard && !o.copy) {
+      last = o.line;
+      continue;
+    }
+    let text;
+    if (o.heard) {
+      const ws = o.heard.map((j) => heard[j].text.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "")).filter(Boolean);
+      text = ws.join(" ");
+      text = text.charAt(0).toUpperCase() + text.slice(1);
+    } else text = lyrics.lines[o.line].text;
+    if (!text) continue;
+    if (!after.has(last)) after.set(last, []);
+    after.get(last).push(text);
+  }
+  const out = [...(after.get(-1) || [])];
+  raw.forEach((r, k) => {
+    out.push(r);
+    const l = rawOf.indexOf(k);
+    if (l >= 0 && after.has(l)) out.push(...after.get(l));
+  });
+  return out.join("\n");
 }
