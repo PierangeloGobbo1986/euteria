@@ -48,8 +48,9 @@ that the text lacks (a line sung again, a chorus written once, words found nowhe
 text), says which and at which bar, and *Undo* takes them away; in *Text and chords* every line
 starts with the bar line of its first word's bar (its pickup after it), the bars without words
 staying at the end of the line before; the tools' tab *Lyrics* between *Bars and chords* and
-*Tracks*. 3.7.0 stays in the branch `v3.7.0`, to go back to if need be; version 2 is no longer
-kept (December 2026).
+*Tracks*. **3.13.1** (December 2026): in *Text and chords* a line ends with a bar line where its
+bar ends (not when the next line starts in that bar). 3.7.0 stays in the branch `v3.7.0`, to go
+back to if need be; version 2 is no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
 - Lyrics test page (not linked from the app): https://pierangelogobbo1986.github.io/euteria/lab/
@@ -500,7 +501,8 @@ where no word starts. In a line a chord is shown where it changes, the first in 
 the same as before, and those of a bar without its words; a bar line where each bar starts.
 A line runs from the bar line of the bar of its first word (3.13.0: always; the pickup after
 it, the chord of the bar over the space before it: "| C And | C my head told | G my heart") to
-the end of the bar of its last word (or to the next line, when it starts in that bar). A bar
+the end of the bar of its last word, closed by a bar line (3.13.1: "| G my heart |"), or to
+the next line, when it starts in that bar (no bar line: the bar goes on in the next row). A bar
 shared by two lines (the end of one, the pickup of the next) is in both rows, each with its
 own words: the second row starts with its bar line again and the chord playing over its first
 word ("| C Oh the | G warmth in your"). Before 3.13.0 a line started from its first word when

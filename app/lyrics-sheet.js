@@ -18,7 +18,8 @@
 // bar without words, even the same as before), a bar line where each bar
 // starts; each row of a line from the bar line of the bar of its first word
 // (3.13.0: the pickup after it; a bar shared with the line before, its bar
-// line again and the chord playing over the first word); the bars between the
+// line again and the chord playing over the first word) to the bar line that
+// ends its last bar (3.13.1; none when the next line starts in it); the bars between the
 // lines, one or two at the end of the line before, more a row of their
 // chords; the sections' titles over their first rows. As the song plays the
 // word sung is gold and its bar lit.
@@ -504,7 +505,9 @@ export class LyricsSheet {
       piece(bar).append(cell);
     }
     close();
-    if (!line && seg) {
+    // The bar line that ends the row: a row of chords always; a line where
+    // its bar ends (3.13.1; not when the next line starts in that bar).
+    if (seg && (!line || row.hi + 1 >= slots.count || slots.slot[row.hi + 1] === 0)) {
       const end = document.createElement("span");
       end.className = "lt-bl lt-end";
       seg.append(end);
