@@ -19,12 +19,12 @@ import { savedManifest, newProjectManifest, emptyProjectManifest, newProjectId, 
 import { recentSupported, listRecent, addRecent, removeRecent, recentFile, recentId, recentWritable, recentTrouble, within, dropOldRecent } from "../src/recent.js";
 import { settingsKey, practiceFromManifest, loadSettings, saveSettings, forgetSettings } from "../src/settings.js";
 import { TRACK_TITLES, STEM_NAMES, sliderToGain, gainToSlider, isTake, trackNameOf, TRACK_NAME_MAX } from "../src/project.js";
-import { readGrid, emptyGrid, applyGridEdits, extendGrid, newGrid, slotCount, allParts, partAt, barAt, barMeter, barNumber } from "../src/grid.js";
+import { readGrid, emptyGrid, applyGridEdits, extendGrid, newGrid, slotCount, allParts, partAt, barAt, barMeter, barNumber, chordTexts } from "../src/grid.js";
 import { detectHandheld } from "../src/device.js";
 import { h, fmtTime, fmtSize, fmtSigned, extensionOf, safeName, numberField, keyField, tunerField, confirmTap, icon, setIcon } from "./controls.js";
 import { countEvent, counted, toggleCounting } from "./counter.js";
 import { Timeline } from "./timeline.js";
-import { getNotation, setNotation } from "../src/chordnames.js";
+import { getNotation, setNotation, chordView } from "../src/chordnames.js";
 import { chartXml, DETAIL_FIELDS, RECORDING_FIELDS, readCredits, sameCredits, creditOf } from "../src/musicxml.js";
 import { Editor } from "./editor.js";
 import { SectionMenu } from "./sectionmenu.js";
@@ -192,6 +192,12 @@ const app = {
   // 3.5.0: the chords follow the key (Transpose chords); off, the key moves
   // the audio alone (a capo), the chords shown and exported as written.
   chordsKey: true,
+  // 3.14.0: the chords shown, typed, exported and shared moved by these
+  // semitones from the song as recorded (the song keeps them in its own key):
+  // moved with the key while Transpose chords is on, kept as they are while
+  // it is off (before, the key alone with it on, 0 off).
+  chordShift: 0,
+  keySeen: 0, // the key when the chords' shift last followed it (followKey())
   copying: false,
   // The tuning of the open song (2.18, src/tuning.js), measured once its
   // panel is open: {state: "idle" | "measuring" | "done" | "none" (no clear
@@ -470,13 +476,25 @@ function rememberSettings() {
       // The lyrics, if they are not the file's (3.9.0; value null: none).
       lyrics: lyricsDirty() ? { value: lyricsFields(app.lyrics) } : null,
       chordsKey: app.chordsKey,
+      chordShift: app.chordShift,
     });
   }
 }
 function settingsChanged() {
+  followKey();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(rememberSettings, 500);
   steps.note();
+}
+
+// The key moved (3.14.0): with Transpose chords on, the chords' shift by as
+// much (one step with it); off, it stays. The key put back by a step undone,
+// or a song opened, is only noted (keySeen).
+function followKey() {
+  const k = player.semitones;
+  if (k === app.keySeen) return;
+  if (app.chordsKey) app.chordShift = chordShiftOf(app.chordShift + k - app.keySeen);
+  app.keySeen = k;
 }
 player.onsettings = settingsChanged;
 window.addEventListener("pagehide", rememberSettings);
@@ -537,6 +555,7 @@ function songState() {
     rate: player.rate,
     semitones: player.semitones,
     chordsKey: app.chordsKey,
+    chordShift: app.chordShift,
     cents: player.cents,
     loop: { ...player.loop },
     metro: {
@@ -614,6 +633,7 @@ function stateChanges(a, b) {
   if (a.rate !== b.rate) out.push("rate");
   if (a.semitones !== b.semitones) out.push("key");
   if (a.chordsKey !== b.chordsKey) out.push("chordsKey");
+  if (a.chordShift !== b.chordShift) out.push("chordShift");
   if (a.cents !== b.cents) out.push("cents");
   if (a.loop.on !== b.loop.on || a.loop.start !== b.loop.start || a.loop.end !== b.loop.end) out.push("loop");
   const m = a.metro;
@@ -676,6 +696,8 @@ async function restoreState(s, fields) {
   if (has("rate")) player.setRate(s.rate, true);
   if (has("key")) player.setSemitones(s.semitones, true);
   if (has("chordsKey")) app.chordsKey = s.chordsKey !== false;
+  if (has("chordShift")) app.chordShift = s.chordShift || 0;
+  app.keySeen = player.semitones;
   if (has("cents")) player.setCents(s.cents, true);
   if (has("loop")) player.setLoop(s.loop, true);
   if (fields.some((f) => METRO_FIELD.test(f))) {
@@ -863,6 +885,7 @@ async function openSong(file, origin) {
     const key = settingsKey(song, file);
     const saved = loadSettings(key);
     player.apply(saved || practiceFromManifest(song.manifest));
+    app.keySeen = player.semitones; // the song's key, not a move (3.14.0)
     app.tuning = { state: "idle" }; // measured again (renderTuning())
     // The details of the song (3.0: those of the recording too) and, in the
     // fields still empty, what its audio file says of it: the song's own, not
@@ -899,6 +922,11 @@ async function openSong(file, origin) {
     const practice = (song.manifest && song.manifest.practice) || {};
     app.gridVisible = saved && typeof saved.grid === "boolean" ? saved.grid : practice.grid_visible !== false;
     app.chordsKey = saved && typeof saved.chordsKey === "boolean" ? saved.chordsKey : practice.transpose_chords !== false;
+    // 3.14.0: the chords' own shift, kept (in this browser, in the file), else
+    // as before (the key with Transpose chords on).
+    const shiftKept = saved && Number.isFinite(saved.chordShift) ? saved.chordShift : Number.isFinite(practice.chord_shift) ? practice.chord_shift : null;
+    app.chordShift = shiftKept !== null ? chordShiftOf(shiftKept) : app.chordsKey ? player.semitones : 0;
+    app.keySeen = player.semitones;
     // The tempo and chord detection: the one kept in this browser (found
     // since the song was last saved), else the file's.
     const inFile = readAnalysis(song.manifest);
@@ -3388,7 +3416,7 @@ async function exportChart() {
   if (typing) setCredit(typing, $(`credit-${typing}`).value);
   const c = app.credits;
   const title = c.title || player.song.title || "EUTERIA";
-  const shift = app.chordsKey ? player.semitones : 0; // 3.5.0: as written, with Transpose chords off
+  const shift = app.chordShift; // 3.14.0: as shown (3.5.0 to 3.13.1: the key, with Transpose chords on)
   const xml = chartXml({
     title,
     // 3.5.0: who transcribed it, as the subtitle (else the subtitle of before).
@@ -3411,7 +3439,9 @@ async function exportChart() {
   const name = `${safeName(title)}.musicxml`;
   const file = new File([xml], name, { type: "application/vnd.recordare.musicxml+xml" });
   const said = shift
-    ? tr("Chord chart exported in the key of now ({shift}): {name}. Open it in MuseScore.", { shift: fmtSigned(shift), name })
+    ? shift === player.semitones
+      ? tr("Chord chart exported in the key of now ({shift}): {name}. Open it in MuseScore.", { shift: fmtSigned(shift), name })
+      : tr("Chord chart exported with the chords moved by {shift}, as shown: {name}. Open it in MuseScore.", { shift: fmtSigned(shift), name })
     : tr("Chord chart exported: {name}. Open it in MuseScore.", { name });
   if (shareMode() === "share") {
     try {
@@ -3437,10 +3467,30 @@ async function exportChart() {
 // Its title, as the details give it.
 const shownTitle = () => app.credits.title || (player.song && player.song.title) || "EUTERIA";
 
-// The analysis of the song open, as the file (and the community) have it.
+// The analysis of the song open, as the file (and the community) have it:
+// 3.14.0, its chords as shown (moved by the chords' shift).
 function analysisData() {
   const title = shownTitle();
-  return analysisJson({ details: { ...app.credits, title }, duration: player.song.duration, grid: app.grid, app: `EUTERIA Web ${VERSION}`.trim(), lyrics: app.lyrics });
+  const grid = app.chordShift ? { ...app.grid, chords: movedChords(app.grid.chords, app.chordShift) } : app.grid;
+  return analysisJson({ details: { ...app.credits, title }, duration: player.song.duration, grid, app: `EUTERIA Web ${VERSION}`.trim(), lyrics: app.lyrics });
+}
+
+// Chords (Map: bar -> the chords of its beats) moved by `semitones`, in
+// letters (3.14.0).
+function movedChords(chords, semitones) {
+  if (!semitones) return chords;
+  const view = chordView(chordTexts(chords), semitones, { letters: true });
+  const out = new Map();
+  for (const [i, slots] of chords) out.set(i, slots.map((t) => (t ? view.show(t) : t)));
+  return out;
+}
+
+// The chords' shift kept within an octave each way (3.14.0).
+function chordShiftOf(semitones) {
+  let k = Math.round(+semitones || 0);
+  while (k > 12) k -= 12;
+  while (k < -12) k += 12;
+  return k;
 }
 
 // The details being typed count.
@@ -3522,6 +3572,18 @@ function pasteAnalysis(shared, title) {
     return false;
   }
   const had = app.grid.bars.length > 0;
+  // 3.14.0: its chords shown as they were shared (the song keeps them moved
+  // back by the chords' shift).
+  if (app.chordShift && shared.music && shared.music.chords && typeof shared.music.chords === "object") {
+    // The chords of a bar: the chords of its beats, or one (older files).
+    const given = shared.music.chords;
+    const texts = Object.values(given).flatMap((v) => (Array.isArray(v) ? v : [v])).filter((t) => typeof t === "string" && t);
+    const view = chordView(texts, -app.chordShift, { letters: true });
+    const back = (t) => (typeof t === "string" && t ? view.show(t) : t);
+    const chords = {};
+    for (const [k, v] of Object.entries(given)) chords[k] = Array.isArray(v) ? v.map(back) : back(v);
+    shared = { ...shared, music: { ...shared.music, chords } };
+  }
   const made = pasteShared(shared, app.grid, song.duration);
   if (made.empty) {
     notice(tr("The analysis of {title} has no chords nor sections to import.", { title }), "error", 8000);
@@ -3637,6 +3699,7 @@ function practiceState() {
     loop: player.loop,
     gridVisible: app.gridVisible,
     chordsKey: app.chordsKey,
+    chordShift: app.chordShift,
     tracks: player.tracks.map((t) => ({ key: t.key, on: t.on, gain: t.gain, clips: clipsToManifest(t.clips, sr), name: t.name || null, sourceOnly: !!t.sourceOnly })),
     credits: { ...app.credits },
     lyrics: app.lyrics,
@@ -4818,11 +4881,11 @@ function updateUi() {
   setAttr(findBpm, "title", here ? tr("Find the tempo from bar {bar} on: the grid before it stays as it is", { bar: barHere }) : tr("Find the tempo of the song and make the grid of its bars"));
   setText(findChordsBtn, here ? tr("Detect chords from here") : tr("Detect chords"));
   setAttr(findChordsBtn, "title", here ? tr("Find the chords from bar {bar} on: the bars before it keep theirs", { bar: barHere }) : tr("Find the chords of the song and write them in the bars"));
-  // The chords follow the key: shown, and typed, in the key of now.
-  // 3.5.0: not with Transpose chords off (the audio alone moves).
-  const chordShift = app.chordsKey ? player.semitones : 0;
+  // The chords shown, and typed, moved by their shift (3.14.0; 3.5.0: by the
+  // key with Transpose chords on, as written off).
+  const chordShift = app.chordShift;
   app.timeline.setChordShift(chordShift);
-  editor.setShift(chordShift, player.semitones);
+  editor.setShift(chordShift, player.semitones, app.chordsKey);
   const keyChords = $("key-chords");
   if (keyChords.checked !== app.chordsKey) keyChords.checked = app.chordsKey;
   keyChords.disabled = !song;

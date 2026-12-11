@@ -172,35 +172,32 @@ export function alignWords(pasted, heard) {
 // online often write a line sung again, or a chorus, once. Found from the
 // words heard (pass 1), before the words are placed; the text keeps the
 // priority: a line is added only where most of it is heard, none is taken
-// away. One copy at a time, the one that raises most the score of the lining
-// up of the words pasted with those heard (alignWords()), by `least` at least
-// and by `perWord` a word copied (about half its words heard there): first the
-// line or lines (up to `near`) just before or just after where it goes, sung
-// again (a line sung over and over: one more of it, after them, the likeliest;
-// then the lines before, then those after); else up to `block` lines from
-// elsewhere in the text (a chorus written once), `far` more needed, where the
-// words heard between two lines are not matched (3 or more). Then the words
-// heard in a row, `run` or more between two lines (or within one: the end of
-// the line sung again), that nothing pasted matches: lines of their own as
-// Whisper wrote them (words sung again and again: a line each time; else
-// split where the voice pauses `pause` s or more). On the
-// songs corrected by hand (Bloody Mother
+// away, and only lines of the text, copied (3.14.0: no longer the words heard
+// that nothing in the text matches, as Whisper wrote them, five or more in a
+// row: it added words heard wrongly). One copy at a time, the one that raises
+// most the score of the lining up of the words pasted with those heard
+// (alignWords()), by `least` at least and by `perWord` a word copied (about
+// half its words heard there): first the line or lines (up to `near`) just
+// before or just after where it goes, sung again (a line sung over and over:
+// one more of it, after them, the likeliest; then the lines before, then
+// those after); else up to `block` lines from elsewhere in the text (a chorus
+// written once), `far` more needed, where the words heard between two lines
+// are not matched (3 or more). On the songs corrected by hand (Bloody Mother
 // Fucking Asshole: a line of the bridge sung four times, written twice; the
 // last line sung three times, written once) it adds just the lines missing;
 // on those whose text is whole (Rivers of Babylon, Back to Black), none;
-// with whole parts taken out of their texts (a verse, a chorus, a line sung
-// twice), it puts them back.
+// with whole parts taken out of their texts (a verse, a chorus), it puts them
+// back.
 // lines: the keys of the words of each line pasted ([[key]]); heard: the keys
-// of the words heard, in order; starts: their start times (s). -> {order,
-// added}: the lines of the text with those added, in order: {line} a line
-// pasted (its index), {line, copy: "near" | "far"} a copy of one, {heard:
-// [j]} the words heard j; added: how many lines added.
-export function missingLines(lines, heard, starts, { perWord = 1, least = 6, far = 3, near = 4, block = 8, run = 5, pause = 0.8, most = 40 } = {}) {
+// of the words heard, in order. -> {order, added}: the lines of the text with
+// those added, in order: {line} a line pasted (its index), {line, copy:
+// "near" | "far"} a copy of one; added: how many lines added.
+export function missingLines(lines, heard, { perWord = 1, least = 6, far = 3, near = 4, block = 8, most = 40 } = {}) {
   const m = heard.length;
   let order = lines.map((_, l) => ({ line: l }));
   if (!m || !lines.length) return { order, added: 0 };
-  const keysOf = (o) => (o.heard ? o.heard.map((j) => heard[j]) : lines[o.line]);
-  const same = (a, b) => !!a && !!b && !a.heard && !b.heard && lines[a.line].join(" ") === lines[b.line].join(" ");
+  const keysOf = (o) => lines[o.line];
+  const same = (a, b) => !!a && !!b && lines[a.line].join(" ") === lines[b.line].join(" ");
   // The score of a key against each word heard, once.
   const rows = new Map();
   const scores = (key) => {
@@ -323,59 +320,6 @@ export function missingLines(lines, heard, starts, { perWord = 1, least = 6, far
     order = [...order.slice(0, top.L + 1), ...copies, ...order.slice(top.L + 1)];
     added += copies.length;
   }
-  // The words heard that nothing pasted matches, `run` or more in a row
-  // between two lines.
-  const keys = order.flatMap(keysOf);
-  const used = new Int32Array(m).fill(-1); // the line each word heard is matched in
-  const lineOfWord = [];
-  order.forEach((o, e) => keysOf(o).forEach(() => lineOfWord.push(e)));
-  for (const [i, j, sim] of alignWords(keys, heard).pairs) if (sim >= SAME) used[j] = lineOfWord[i];
-  const inserts = []; // [after the line e, the words heard]
-  for (let j = 0; j < m; ) {
-    if (used[j] >= 0) {
-      j++;
-      continue;
-    }
-    let k = j;
-    while (k < m && used[k] < 0) k++;
-    const before = j > 0 ? used[j - 1] : -1; // the line of the word matched before (its line: -1 none)
-    const after = k < m ? used[k] : order.length;
-    // Within a line (its words matched before and after them): only the end
-    // of the line sung again (Bloody: "Who've been stamping their feet to a
-    // different beat", then "To a different beat" twice; the line's end
-    // matched to the last time), then after the line.
-    let within = before === after;
-    if (within && k - j >= run) {
-      const tail = [];
-      for (let q = k; q < m && (used[q] === before || used[q] < 0); q++) if (used[q] === before) tail.push(heard[q]);
-      let like = 0;
-      for (let q = j; q < k; q++) if (tail.some((t) => likeness(heard[q], t) >= SAME)) like++;
-      if (like >= 0.6 * (k - j)) within = false;
-    }
-    if (k - j >= run && !within) {
-      // A line sung again and again: a line each time; else split where the
-      // voice pauses.
-      const len = k - j;
-      let period = 0;
-      for (let P = 2; P <= len / 2 && !period; P++) {
-        let alike = 0;
-        for (let q = j; q + P < k; q++) if (likeness(heard[q], heard[q + P]) >= SAME) alike++;
-        if (alike >= 0.8 * (len - P)) period = P;
-      }
-      let piece = [j];
-      for (let q = j + 1; q < k; q++) {
-        if (period ? (q - j) % period === 0 : starts[q] - starts[q - 1] >= pause) {
-          inserts.push([before, piece]);
-          piece = [];
-        }
-        piece.push(q);
-      }
-      inserts.push([before, piece]);
-    }
-    j = k;
-  }
-  inserts.forEach(([e, js], k) => order.splice(e + 1 + k, 0, { heard: js })); // in order: after those added before
-  added += inserts.length;
   return { order, added };
 }
 

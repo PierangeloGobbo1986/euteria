@@ -914,8 +914,8 @@ const stopped = () => {
 // onStep({pass, k, of, from, to}) before each window Whisper takes; signal:
 // an AbortSignal (an AbortError at the next window). -> {lyrics (those the
 // times are for: the text with the lines added, or the same), added (the
-// lines added: [{line, how: "near" | "far" | "heard"}], their indices in
-// lyrics), language, final (by word), p1, p2 (null without pass 2), how,
+// lines added: [{line, how: "near" | "far"}], their indices in lyrics),
+// language, final (by word), p1, p2 (null without pass 2), how,
 // known, heard ({heard, windows}: for a run after), windows2, refineError,
 // times (s: pass1, pass2, total), matched}.
 export async function alignLyrics({ lyrics, voice, engine, duration, language = "", fixed = null, heard: earlier = null, refine = true, expand = true, onStep = () => {}, signal = null }) {
@@ -953,11 +953,10 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
     const plan = missingLines(
       lyrics.lines.map((l) => l.words.map((w) => w.key).filter(Boolean)),
       heardKeyed.map((h) => h.key),
-      heardKeyed.map((h) => h.start),
     );
     if (plan.added) {
-      lyrics = makeLyrics(textWith(lyrics, plan.order, heardKeyed), { language: lyrics.language });
-      added = plan.order.map((o, line) => ({ line, how: o.heard ? "heard" : o.copy })).filter((x) => x.how);
+      lyrics = makeLyrics(textWith(lyrics, plan.order), { language: lyrics.language });
+      added = plan.order.map((o, line) => ({ line, how: o.copy })).filter((x) => x.how);
     }
   }
   const words = lyrics.words;
@@ -1100,10 +1099,8 @@ export async function alignLyrics({ lyrics, voice, engine, duration, language = 
 }
 
 // The text of the lyrics with the lines added (3.13.0, missingLines()'s
-// order): each where it goes, after the line before it in the same stanza;
-// the words heard as Whisper wrote them (no punctuation around them, the
-// first with a capital).
-function textWith(lyrics, order, heard) {
+// order): each where it goes, after the line before it in the same stanza.
+function textWith(lyrics, order) {
   const raw = lyrics.text.replace(/\r\n?/g, "\n").split("\n");
   const rawOf = [];
   raw.forEach((r, k) => {
@@ -1112,19 +1109,12 @@ function textWith(lyrics, order, heard) {
   const after = new Map(); // a line pasted (-1: before the first) -> the lines added after it
   let last = -1;
   for (const o of order) {
-    if (!o.heard && !o.copy) {
+    if (!o.copy) {
       last = o.line;
       continue;
     }
-    let text;
-    if (o.heard) {
-      const ws = o.heard.map((j) => heard[j].text.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "")).filter(Boolean);
-      text = ws.join(" ");
-      text = text.charAt(0).toUpperCase() + text.slice(1);
-    } else text = lyrics.lines[o.line].text;
-    if (!text) continue;
     if (!after.has(last)) after.set(last, []);
-    after.get(last).push(text);
+    after.get(last).push(lyrics.lines[o.line].text);
   }
   const out = [...(after.get(-1) || [])];
   raw.forEach((r, k) => {

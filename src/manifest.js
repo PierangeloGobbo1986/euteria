@@ -74,6 +74,12 @@ function practiceFields(base, grid, state) {
   // 3.5.0: the chords not transposed with the key (a capo), only when so.
   if (state.chordsKey === false) out.transpose_chords = false;
   else delete out.transpose_chords;
+  // 3.14.0: the chords' own shift (shown moved by it from the song as
+  // recorded), only when not that of before (the key with Transpose chords
+  // on, none off).
+  const before = state.chordsKey === false ? 0 : Math.round(+state.semitones || 0);
+  if (Number.isFinite(state.chordShift) && state.chordShift !== before) out.chord_shift = state.chordShift;
+  else delete out.chord_shift;
   return out;
 }
 

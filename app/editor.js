@@ -106,8 +106,9 @@ export class Editor {
     this.target = null; // the bars whose chords the fields show
     this.shown = []; // what each field showed
     this.slot = 0; // the beat being written (its slot)
-    this.shift = 0; // the chords moved by these semitones (Key; 3.5.0: 0 with Transpose chords off)
+    this.shift = 0; // the chords moved by these semitones (Key; 3.5.0: 0 with Transpose chords off; 3.14.0: their own shift)
     this.audioShift = 0; // the song moved by these semitones
+    this.linked = true; // the chords move with the key (Transpose chords on; 3.14.0)
     this.dirty = false; // edits not saved in the file yet
     this.differs = false; // the grid is not the file's (kept in this browser)
     this.built = false; // its beats and bars were rebuilt here
@@ -148,13 +149,15 @@ export class Editor {
     return this.slots[Math.min(this.slot, this.slotCount - 1)];
   }
 
-  // The song moved by `semitones` (Key): what was typed goes in first, in the
-  // key it was typed in, then the chord field shows the new key.
-  // audio: the semitones the song is moved by, when the chords are not
-  // (3.5.0, Transpose chords off): said under the fields.
-  setShift(semitones, audio = semitones) {
+  // The chords moved by `semitones` (Key): what was typed goes in first, in
+  // the key it was typed in, then the chord field shows the new key.
+  // audio: the semitones the song is moved by (3.5.0: another with Transpose
+  // chords off; 3.14.0: the chords keep their own shift), linked: whether the
+  // chords move with the key (Transpose chords on): said under the fields.
+  setShift(semitones, audio = semitones, linked = true) {
     const shift = Math.round(+semitones || 0);
     this.audioShift = Math.round(+audio || 0);
+    this.linked = !!linked;
     if (shift === this.shift) return;
     this.commitInput();
     this.shift = shift;
@@ -1233,17 +1236,24 @@ export class Editor {
     $("grid-edit").hidden = !show;
     $("chord-edit").hidden = !show;
     if (!show) return;
-    // The song transposed: the chords are in the key of now.
+    // The song transposed: the chords as shown, said (3.14.0: their own
+    // shift, which the audio may not have).
     const keyNote = $("chord-key");
-    const audioOnly = !this.shift && !!this.audioShift;
-    keyNote.hidden = !this.shift && !audioOnly;
-    if (this.shift) {
-      const text = tr("Key {shift}: the chords are shown, and typed, in the new key; the song keeps them in its own key.", { shift: fmtSigned(this.shift) });
-      if (keyNote.textContent !== text) keyNote.textContent = text;
-    } else if (audioOnly) {
-      const text = tr("Key {shift}: the audio is moved, the chords stay as written (Transpose chords is off, in Tempo and key).", { shift: fmtSigned(this.audioShift) });
-      if (keyNote.textContent !== text) keyNote.textContent = text;
+    const chords = this.shift;
+    const audio = this.audioShift;
+    let said = "";
+    if (chords && chords === audio) said = tr("Key {shift}: the chords are shown, and typed, in the new key; the song keeps them in its own key.", { shift: fmtSigned(chords) });
+    else if (!chords && audio) {
+      said = this.linked
+        ? tr("Key {shift}: the audio is moved, the chords stay as written; they move with the key from now on (Transpose chords, in Tempo and key).", { shift: fmtSigned(audio) })
+        : tr("Key {shift}: the audio is moved, the chords stay as written (Transpose chords is off, in Tempo and key).", { shift: fmtSigned(audio) });
+    } else if (chords) {
+      said = audio
+        ? tr("Chords {chords}, key {key}: the chords are shown, and typed, moved by {chords}, the audio by {key}; the song keeps them in its own key.", { chords: fmtSigned(chords), key: fmtSigned(audio) })
+        : tr("Chords {chords}: the chords are shown, and typed, moved by {chords}, the audio as recorded; the song keeps them in its own key.", { chords: fmtSigned(chords) });
     }
+    keyNote.hidden = !said;
+    if (said && keyNote.textContent !== said) keyNote.textContent = said;
 
     const busy = !!player.busy || this.locked;
     // The tempo, meter and first beat of the part at the playhead (3.4.0;

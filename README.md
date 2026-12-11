@@ -44,12 +44,18 @@ corrected by hand after 3.12.0: one or two words of a line left on the other sid
 silence go back with the rest of their line, the first where the voice comes in again; a word
 as Whisper heard it, with no attack of the voice near, a little later (0.15 s), where the voice
 most often starts it. **3.13.0** (December 2026): *Sync lyrics* adds the lines the song sings
-that the text lacks (a line sung again, a chorus written once, words found nowhere in the
-text), says which and at which bar, and *Undo* takes them away; in *Text and chords* every line
+that the text lacks (a line sung again, a chorus written once; until 3.14.0 also words found
+nowhere in the text), says which and at which bar, and *Undo* takes them away; in *Text and chords* every line
 starts with the bar line of its first word's bar (its pickup after it), the bars without words
 staying at the end of the line before; the tools' tab *Lyrics* between *Bars and chords* and
 *Tracks*. **3.13.1** (December 2026): in *Text and chords* a line ends with a bar line where its
-bar ends (not when the next line starts in that bar). 3.7.0 stays in the branch `v3.7.0`, to go
+bar ends (not when the next line starts in that bar). **3.14.0** (December 2026): *Transpose
+chords* moves the chords with the key while ticked; unticked, the key moves the audio alone and
+the chords stay where they are (raised a tone with it ticked, then unticked and the key back to
+0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
+analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
+lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
+text sung again. 3.7.0 stays in the branch `v3.7.0`, to go
 back to if need be; version 2 is no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
@@ -460,12 +466,12 @@ and a word left where Whisper heard it, no attack of the voice near, goes 0.15 s
 that the text lacks are added to it before the words are placed (lyrics found online often
 write a line sung again, or a chorus, once; the score of a specific recording needs them all):
 a line sung again where most of its words are heard, first the lines just before or after
-where it goes, else lines from elsewhere in the text, else five or more words heard in a row
-that the text has nowhere, as Whisper wrote them (`missingLines()`, told under *Lyrics test
-page*). The text keeps the priority (nothing is ever taken away); the message after the sync
-says the lines added and the bar of each ("Added 4 lines the song sings and the text lacked:
-“Oh you bloody mother fucking asshole” ×2 (bar 72), …"), and *Undo* takes them away with the
-times. It takes a minute or two for a song; the tab shows a dot meanwhile, the panel what
+where it goes, else lines from elsewhere in the text (`missingLines()`, told under *Lyrics test
+page*). Words heard that the text has nowhere are not written (3.14.0; 3.13.0 wrote five or
+more in a row as Whisper heard them, too often wrong: a line missing is quicker to type than
+wrong ones to take away). The text keeps the priority (nothing is ever taken away); the message
+after the sync says the lines added and the bar of each ("Added 4 lines the song sings and the
+text lacked: “…” ×2 (bar 72), …"), and *Undo* takes them away with the times. It takes a minute or two for a song; the tab shows a dot meanwhile, the panel what
 Whisper is doing, and *Stop* stops it (the card is read-only meanwhile); done, the card shows
 the lyrics.
 
@@ -500,13 +506,13 @@ as in the bars, each chord over the beat it starts on: over the word sung there,
 where no word starts. In a line a chord is shown where it changes, the first in the row even
 the same as before, and those of a bar without its words; a bar line where each bar starts.
 A line runs from the bar line of the bar of its first word (3.13.0: always; the pickup after
-it, the chord of the bar over the space before it: "| C And | C my head told | G my heart") to
-the end of the bar of its last word, closed by a bar line (3.13.1: "| G my heart |"), or to
+it, the chord of the bar over the space before it: "| C And | C the road runs | G on and on") to
+the end of the bar of its last word, closed by a bar line (3.13.1: "| G on and on |"), or to
 the next line, when it starts in that bar (no bar line: the bar goes on in the next row). A bar
 shared by two lines (the end of one, the pickup of the next) is in both rows, each with its
 own words: the second row starts with its bar line again and the chord playing over its first
-word ("| C Oh the | G warmth in your"). Before 3.13.0 a line started from its first word when
-the chord ran on into its bar, without the bar line: the pickup first ("By the rivers of |
+word ("| C Oh the | G morning comes"). Before 3.13.0 a line started from its first word when
+the chord ran on into its bar, without the bar line: the pickup first ("Down by the water |
 Babylon"), and a pickup in a bar of its own left that bar's line out. The bars without words
 between two lines: one or two, in
 the section of the line before, at the end of its row; more, rows of their chords ("| G | G | D
@@ -809,14 +815,21 @@ open:
   from a point on, the chords found go in its bars from there. They are suggestions to check
   by ear: the model often writes a triad where a seventh is played (G for G7, Dm for
   Dm7), and the names are spelled in the key of the song.
-- **The chords follow the key**: with the song transposed (*Key*), the timeline and the
-  fields of the beats show the chords in the new key, and a line under them says so (3.5.0:
-  unless *Transpose chords*, under *Key*, is unticked: the audio alone moves, for playing
-  with a capo, and the chords are shown, typed and exported for MuseScore as written, a line
-  saying so; ticked when a song opens the first time, kept with the song, `practice.
-  transpose_chords: false` in the project when unticked, one step to undo); a
-  chord typed then is kept in the song's own key, so the project saved is the same in any
-  key and the chords move again with the next change of key. Only chord names move: a
+- **The chords follow the key**: with the song transposed (*Key*) and *Transpose chords*
+  ticked (under *Key*; ticked when a song opens the first time), the timeline, the fields of
+  the beats, *Text and chords* and the chart for MuseScore show the chords moved with it, and
+  a line under the fields says so. Unticked (3.5.0), the key moves the audio alone and the
+  chords stay where they are (3.14.0; before, they went back to as written): as written, for
+  playing with a capo, or where the key took them. So the key raised by 2 with it ticked,
+  then unticked and brought back to 0, leaves the audio as recorded and the chords a tone up,
+  the line under the fields saying by how much each is moved. Ticked again, nothing moves; the
+  next change of key moves the chords from where they are. Kept with the song (in this
+  browser; in the project `practice.transpose_chords: false` when unticked and, 3.14.0,
+  `practice.chord_shift`, the semitones the chords are moved by, when not the key's with it
+  ticked or 0 with it unticked), each change one step to undo (the key with the chords it
+  moved). A chord typed is kept in the song's own key, so the project saved is the same in any
+  key. The analysis shared (*Share analysis*, the community) has the chords as shown (3.14.0),
+  and one taken in is shown as it was shared, kept moved back. Only chord names move: a
   root (C to B, or DO to SI), its sharp or flat, what follows it as it is (m7, maj7,
   7(b9), sus4, ø, 6/9…) and a bass after "/"; other words (N.C., %, x2, Coda, Solo) stay
   as they are. The new names are spelled from the key of the song, estimated from its
@@ -1394,6 +1407,11 @@ the app.
 - **The fine tuning** (2.18): `practice.transpose_cents`, written by EUTERIA Web when the
   song is moved by some cents (−50 to 50, on top of the key of `transpose_semitones`);
   without it, none. The song's own tuning, measured, is not saved: it is measured again.
+- **The chords moved** (3.14.0): `practice.chord_shift`, the semitones (−12 to 12) the chords
+  are shown, typed and exported moved by, written when not those of before 3.14.0 (the key's
+  with `transpose_chords` true or absent, 0 with it false): the chords left a tone up after the
+  key went back to 0 with *Transpose chords* off. The chords in `music.chords` stay in the
+  song's own key. Without it, as before.
 
 ## Lyrics test page (`lab/`)
 
@@ -1437,19 +1455,19 @@ Edge. It aligns the words as the app does (`src/lyrics.js` `alignLyrics()`).
      just before or just after where it goes, sung again (a line the text already repeats:
      one more after them, the likeliest; then the lines before, then those after); else up to
      eight lines from elsewhere in the text (a chorus written once), 3 more needed, where 3
-     or more words heard between two lines are not matched. Last, five or more words heard in
-     a row that match nothing, between two lines (or within one, when they are its end sung
-     again): lines of their own as Whisper wrote them, one each time a phrase comes again,
-     else split where the voice pauses 0.8 s or more. Not when words are kept where they are
+     or more words heard between two lines are not matched. Words heard that match no line
+     are left out (3.14.0; 3.13.0 wrote five or more in a row as lines of their own, as
+     Whisper heard them, and too often wrongly). Not when words are kept where they are
      (`fixed`). Measured on the lab reports of three songs corrected by hand: on Bloody Mother
      Fucking Asshole (a line of the bridge sung four times, written twice; the last line sung
      three times, written once) it adds just the four lines missing, the text then word for
      word that of the corrected chart (315 words), and the words of the bridge no longer 3 to 8
      beats off; on Rivers of Babylon and Back to Black, whose texts are whole, nothing. With
      parts taken out of their texts (Rivers' second verse, half a chorus of Back to Black, the
-     second chorus of Bloody, its two lines "To a different beat") it puts them back; where
-     Whisper hears nothing (the seven "Black" of Back to Black's bridge) it cannot. The report
-     says the lines added (`added`: their index, `near`, `far` or `heard`).
+     second chorus of Bloody) it puts them back; two short lines of Bloody's bridge taken out,
+     found nowhere else in its text, are left to type (3.14.0; 3.13.0 wrote the words heard),
+     as where Whisper hears nothing (the seven one-word lines of Back to Black's bridge). The
+     report says the lines added (`added`: their index, `near` or `far`; 3.13.0 also `heard`).
    - Pass 2: Whisper reads the lyrics themselves over the voice (the words given to its
      decoder, a window at a time, from the times of pass 1) and says where each starts.
      Whole lines in each window, a comma after the last word of each line (the pause between
