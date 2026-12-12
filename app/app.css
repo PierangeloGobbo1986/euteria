@@ -1536,16 +1536,17 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .ls-row { display: flex; flex-wrap: wrap; border-left: 1px solid var(--border-hi); }
 .ls-row::after { content: ""; flex: 1000 1 0px; } /* the last line: its bars as wide as their words */
 .ls-bar { position: relative; flex: 1 0 auto; box-sizing: border-box; min-width: 0; max-width: 100%; padding: 2px 0 5px; border-right: 1px solid var(--border-hi); }
-.ls-bar.ls-cur { background: rgba(107, 183, 170, .08); }
+/* 3.17.0: the bar playing no longer lit whole (a click on a beat looked like a bar selected, and like the
+   loop): its number gold, the line across it (.ls-head) and the word sung gold. */
 .ls-top { display: flex; align-items: baseline; gap: 8px; box-sizing: border-box; width: 0; min-width: 100%; height: 15px; padding: 0 5px; font-size: 10.5px; line-height: 15px; color: var(--dim); }
 .ls-num { flex: none; font-variant-numeric: tabular-nums; }
-.ls-bar.ls-cur .ls-num { color: var(--accent); }
+.ls-bar.ls-cur .ls-num { color: var(--gold); }
 .ls-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #8fb3e0; }
 .ls-beats { position: relative; display: grid; grid-template-columns: repeat(var(--beats, 4), minmax(var(--beat-w, 38px), auto)); }
-.ls-beat { min-width: 0; padding: 0 5px; border-radius: 4px; }
+.ls-beat { position: relative; z-index: 0; min-width: 0; padding: 0 5px; border-radius: 4px; }
 .ls-beat + .ls-beat { border-left: 1px dotted rgba(255, 255, 255, .09); border-radius: 0 4px 4px 0; }
-.ls-chord { min-height: 18px; font-size: 13px; font-weight: 700; line-height: 18px; color: #e8cf9c; white-space: nowrap; }
-.ls-words { min-height: 22px; font-size: 15px; line-height: 22px; color: var(--text); }
+.ls-chord { min-height: 18px; margin: 0 -4px; padding: 0 4px; border-radius: 4px; font-size: 13px; font-weight: 700; line-height: 18px; color: #e8cf9c; white-space: nowrap; }
+.ls-words { min-height: 22px; margin: 0 -4px; padding: 0 4px; border-radius: 4px; font-size: 15px; line-height: 22px; color: var(--text); }
 .ls-bars .lw { padding: 0 1px; border-radius: 4px; transition: color .15s, background-color .15s; }
 [data-layout=computer] .ls-bars .lw { cursor: grab; }
 [data-layout=computer] .ls-bars[data-view=text] .lw { cursor: pointer; }
@@ -1554,12 +1555,28 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .ls-bars .lw.lit { color: var(--gold); }
 .ls-bars .lw.sel { background: var(--accent-bg); box-shadow: 0 0 0 1.5px var(--accent); }
 .ls-bars .lw.dragging { opacity: .35; }
-.ls-bars .ls-caret { box-shadow: inset 0 0 0 1.5px var(--accent); background: rgba(107, 183, 170, .1); }
+/* The beat clicked (where words are pasted), marked on the part of it clicked (3.17.0): its chord, its words' line. */
+.ls-bars .ls-caret { border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--accent); background: rgba(107, 183, 170, .1); }
+.ls-bars[data-view=text] .ls-caret { border-radius: 3px; box-shadow: none; outline: 1.5px solid var(--accent); outline-offset: 1px; } /* around the chord, the words (the beats side by side) */
 .ls-bars .ls-edit.ls-new { min-width: 6em; }
 [data-layout=computer] .ls-bars .ls-chord, [data-layout=computer] .ls-bars .lt-ch { cursor: text; }
 .ls-bars .ls-edit.ls-chord-edit { height: 18px; min-width: 5ch; padding: 0 3px; font-size: 13px; font-weight: 700; color: #e8cf9c; }
 .ls-beat.ls-target { background: rgba(107, 183, 170, .18); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ls-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--gold); opacity: .85; pointer-events: none; }
+/* 3.17.0: the loop, as Tracks shows it (only shown here; app/lyrics-sheet.js showLoop()): the beats in it on
+   its colour, a band over them, an edge where it starts and where it ends (in the bars at its point in the
+   beat; in the text on the bar line, or the beat's own). Behind the chords and the words. */
+.ls-loop { position: absolute; top: 0; bottom: 0; z-index: -1; background: rgba(107, 183, 170, .13); box-shadow: inset 0 3px 0 var(--accent); pointer-events: none; }
+.ls-loop:not(.ls-loop-from) { margin-left: -1px; } /* over the line before the beat: one band */
+.ls-loop-from::before, .ls-loop-to::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); box-shadow: 0 0 0 1.5px rgba(107, 183, 170, .28); }
+.ls-loop-from::before { left: -1px; }
+.ls-loop-to::after { right: -1px; }
+.lt-seg.lt-loop, .lt-cell.lt-loop { border-radius: 0; background: rgba(107, 183, 170, .13); box-shadow: inset 0 3px 0 var(--accent); }
+.lt-loop.lt-loop-from { box-shadow: inset 0 3px 0 var(--accent), inset 2px 0 0 var(--accent); }
+.lt-loop.lt-loop-to { box-shadow: inset 0 3px 0 var(--accent), inset -2px 0 0 var(--accent); }
+.lt-loop.lt-loop-from.lt-loop-to { box-shadow: inset 0 3px 0 var(--accent), inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent); }
+.lt-bl.lt-loop-bl { width: 2px; margin-right: 6px; background: var(--accent); box-shadow: 0 0 0 1.5px rgba(107, 183, 170, .28); }
+.lt-bl.lt-end.lt-loop-bl { margin: 3px 0 3px 3px; }
 .ls-ghost { position: fixed; left: 0; top: 0; z-index: 100; padding: 3px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-bg); color: var(--text); font-size: 15px; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
 .ls-edit { width: auto; min-width: 4ch; height: 22px; margin: 0; padding: 0 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--field); color: var(--text); font: inherit; font-size: 15px; box-sizing: border-box; }
 .lt-title { margin-top: 14px; }
@@ -1568,10 +1585,10 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .lt-row.lt-stanza { margin-top: 14px; }
 .lt-title + .lt-row { margin-top: 0; }
 .lt-seg { display: inline-flex; flex-wrap: wrap; align-items: flex-end; max-width: 100%; padding: 0 2px 0 0; border-radius: 5px; }
-.lt-seg.lt-on { background: rgba(107, 183, 170, .1); }
 .lt-bl { flex: none; align-self: stretch; width: 1px; margin: 3px 7px 3px 2px; background: var(--border-hi); }
 .lt-bl.lt-end { margin: 3px 0 3px 4px; }
-.lt-seg.lt-on .lt-bl:not(.lt-end) { background: var(--accent); }
+/* The bar playing (3.17.0: not lit whole): its bar line gold. */
+.lt-seg.lt-on > .lt-bl:not(.lt-end) { width: 2px; margin-right: 6px; background: var(--gold); }
 .lt-cell { display: inline-flex; flex-direction: column; align-items: flex-start; border-radius: 4px; }
 .lt-ch { min-height: 17px; padding-right: .5em; font-size: 13px; font-weight: 700; line-height: 17px; color: #e8cf9c; white-space: nowrap; }
 .lt-ws { min-height: 24px; padding-right: .3em; font-size: 16.5px; line-height: 24px; color: var(--text); white-space: nowrap; }
@@ -1609,8 +1626,8 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
   .print-sheet .ls-title:first-child { margin-top: 0; }
   .print-sheet .lt-row { margin: 0 0 5pt; break-inside: avoid; page-break-inside: avoid; }
   .print-sheet .lt-row.lt-stanza { margin-top: 10pt; }
-  .print-sheet .lt-seg, .print-sheet .lt-seg.lt-on { background: none; }
-  .print-sheet .lt-bl, .print-sheet .lt-seg.lt-on .lt-bl:not(.lt-end) { background: #999; }
+  .print-sheet .lt-seg, .print-sheet .lt-seg.lt-on, .print-sheet .lt-loop { background: none; box-shadow: none; }
+  .print-sheet .lt-bl, .print-sheet .lt-seg.lt-on > .lt-bl:not(.lt-end), .print-sheet .lt-bl.lt-loop-bl { width: 1px; margin-right: 7px; background: #999; box-shadow: none; }
   .print-sheet .lt-ch { min-height: 12pt; font-size: 10pt; line-height: 12pt; color: #000; }
   .print-sheet .lt-chords .lt-ch { min-height: 14pt; font-size: 10.5pt; line-height: 14pt; }
   .print-sheet .lt-ws { min-height: 16pt; font-size: 12.5pt; line-height: 16pt; color: #000; }

@@ -55,7 +55,11 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.16.0** (December 2026): in the chart for MuseScore, with *Repeats*,
+text sung again. **3.17.0** (December 2026): in the *Lyrics* card a click on a beat marks only
+the part clicked, its chord or its words' line (beside the words of a beat, those words
+selected), and the bar playing is no longer lit whole but shown in gold; the loop is shown
+there as *Tracks* shows it; ⌘V on a Mac (Chrome) no longer pastes the words twice. **3.16.0**
+(December 2026): in the chart for MuseScore, with *Repeats*,
 sections of one kind alike one after the other (*Verse 1* and *Verse 2* with the same chords)
 are written once between repeat signs, *Verse 1-2* over them and the words of each verse one
 under the other, where that saves lines. **3.15.0** (December 2026): one way of writing the chords, the one MuseScore
@@ -521,8 +525,9 @@ of them, so that the bar lines stayed in line as in a chart, and words far apart
 than the card wraps its words. In each bar its number, the note that starts on it, and its
 beats (the slots a chord may start on: four in 4/4, two in 6/8), a dotted line between them:
 the chord that starts on a beat over it (in the key and the names shown), the words written on
-it under it (the beat each starts in, a word just before a beat on it: above). As the song plays its bar is lit, a
-gold line runs across its beats and the word sung is gold; the card scrolls inside itself (as
+it under it (the beat each starts in, a word just before a beat on it: above). As the song plays its number is
+gold (3.17.0; before, the bar lit whole), a gold line runs across its beats and the word sung is
+gold; the card scrolls inside itself (as
 high as the window under the transport) to keep the bar playing in view, but not for three
 seconds after it is scrolled by hand. A song without bars, or lyrics without times yet, shows
 the lines of the words.
@@ -548,15 +553,29 @@ the section of the line before, at the end of its row; more, rows of their chord
 | D |"), one for each section; so too the bars before the first line (not those before the
 first chord or word) and after the last (up to the last chord). The sections' titles over their
 first rows (a line's section: that of its first bar line after the pickup); a blank line in the
-text (a new verse) leaves more space. As the song plays the word sung is gold and its bar lit,
-the card keeping its row in view. A click on a word selects it and takes the song to the start
-of its bar, a click on a chord or a bar line to that beat; Shift-click, Alt+← →, double-click,
-copy, cut and paste and Backspace as in the bars; dragging only in the bars, where the beats
-are seen.
+text (a new verse) leaves more space. As the song plays the word sung is gold and its bar
+shown, the card keeping its row in view (3.17.0: its bar line gold; before, the bar lit whole).
+A click on a word selects it and takes the song to the start of its bar, a click on a chord or
+a bar line to that beat; Shift-click, Alt+← →, double-click, copy, cut and paste and Backspace
+as in the bars; dragging only in the bars, where the beats are seen.
 
 Corrections by hand, in the card, on a computer. A click on a word selects it (outlined) and
 takes the song to the start of its bar (playing, it plays on from there); a click on a beat
-takes the song to that beat and marks it (outlined, 3.12.0: where words are written and pasted).
+takes the song to that beat and marks it (outlined, 3.12.0: where words are written and pasted;
+3.17.0: only the part of it clicked, its chord or its words' line, not the whole beat; a click
+beside the words of a beat selects those words, as a click on a word). The bar playing (3.17.0)
+is no longer lit whole, which looked like a bar selected and like the loop: in *Bars* its number
+is gold, with the line running across its beats and the word sung; in *Text and chords* its bar
+line.
+
+The loop (3.17.0, `showLoop()`), only shown in the card (it is set in *Tracks*), as *Tracks*
+shows it: the beats in it on the loop's colour, a band over them, an edge where it starts and
+where it ends. In *Bars* each beat as far as the loop runs in it (the edge at its point in the
+beat); in *Text and chords* the bars in it whole and, of a bar it starts or ends in, the beats
+shown there in it (a chord, words), its edges on the first and the last of them (on a bar line
+there: the bar line). Drawn again when the loop is switched on or off or moved; not printed;
+on the smartphone too. A song looping without the loop in sight (the end of a passage played
+again and again) is plain to see there.
 Dragged in *Bars* (a ghost of the word follows the pointer, the beat under it lit, the card
 scrolling at its top and bottom edges), a word goes to the beat it is dropped on
 (`shiftWords()`): where the *Vocals* track starts a sound in that beat (its attacks and where it
@@ -597,6 +616,11 @@ beat of the word selected, before it: in their rhythm, into the line there as th
 (a whole line copied as a line of its own), the words after them pushed on as by a drag, those
 sharing a beat still sharing it, those copied without a time pasted without one. Text copied
 elsewhere goes a word per beat from there, its lines as lines. The words pasted are selected.
+The keys and the page's own copy, cut and paste event (the system's clipboard): the event comes
+with the keys on Windows and Linux, a moment after them in Chrome on a Mac (through its Edit
+menu), not at all in Safari; the card waits for it a moment (150 ms) and then does it itself,
+and an event coming later still for keys it acted on is not acted on again (3.17.0: before, the
+card acted at once and Chrome's event after it pasted the words a second time).
 
 All the words are alike (3.10.0 to 3.11.0: those moved, and those pushed, were placed by hand,
 in blue, `hand`, and *Realign* aligned the others again around them). *Sync lyrics* places them
