@@ -55,7 +55,10 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.15.0** (December 2026): one way of writing the chords, the one MuseScore
+text sung again. **3.16.0** (December 2026): in the chart for MuseScore, with *Repeats*,
+sections of one kind alike one after the other (*Verse 1* and *Verse 2* with the same chords)
+are written once between repeat signs, *Verse 1-2* over them and the words of each verse one
+under the other, where that saves lines. **3.15.0** (December 2026): one way of writing the chords, the one MuseScore
 prints from the chart (letters, no brackets: A7(#5) is written A7#5, Dm7(b5) Dm7b5, CΔ7 Cmaj7),
 applied when a chord is typed, pasted, detected, opened or taken in, and shown in the guide
 (*How to write chords*); the chart writes every chord so that MuseScore prints it as the app
@@ -359,8 +362,8 @@ in on the 4th, three on the 2nd), a measure outside the count (`implicit`); the 
 numbered from 1.
 
 *Repeats* (on until turned off, beside *Bars per line*, kept in the browser; 3.8.0,
-`foldOptions()`): only inside a section, so that the chart reads straight through, and only
-where they save a line. A block of 4 bars or more played 2 to 4 times from the start of a
+`foldOptions()`): inside a section, so that the chart reads straight through, and only where
+they save a line. A block of 4 bars or more played 2 to 4 times from the start of a
 section, the same chords on the same beats each time, is written once between repeat signs,
 *x3* or *x4* over its end (`times`); played twice, with first and second endings when only
 the last bar or two of the second time differ; the rest of the section after the block (half
@@ -368,8 +371,17 @@ a block at most) written after the repeat. The end of a section held on one chor
 or more is written half, played twice (4 bars of A7 as 2 bars x2). Each section is written in
 the way that takes the fewest lines (cut as below), and as it is when no way takes fewer: a
 section that does not repeat stays as it is, and a repeat that saves no line is not written.
-Never across sections (two verses the same are both written out), never in a section
-without chords. Until 3.7 the repeats folded sections and runs of sections played again, and
+Never in a section without chords. Sections alike one after the other (3.16.0,
+`joinableSections()`): 2 to 4 sections of one kind (*Verse 1*, *Verse 2*; or of one name of
+one's own, or one jazz letter), each right after the one before, with chords, the same bars
+(chords on the same beats, meter, tempo), are written once between repeat signs as one
+section, *Verse 1-2* (*A1-2*, *Verse 1-3*) over them and the words of each one under the other
+(numbered, one line when sung the same); two whose last bar or two differ, with first and
+second endings. Only where the chart then takes fewer lines than with each section written in
+its own way (a section folded inside stays so when that takes as many; two short sections
+sharing a line stay apart). Sections of two kinds (a verse and a chorus alike), or with bars
+between them, never; nor sections at two tempos. Before 3.16.0 never across sections (two
+verses the same were both written out). Until 3.7 the repeats folded sections and runs of sections played again, and
 runs of bars inside a section down to a bar alone: a compact chart, but one to read like a
 treasure map, with no room for the words.
 

@@ -41,15 +41,20 @@
 //   section starting right after it, is written from its first chord on, a
 //   measure outside the count of the bars (implicit), as a band starting on
 //   the 2nd or the 4th beat has it;
-// - repeats (3.8.0, foldOptions(): only inside a section, so that the chart
-//   reads straight through, and only where that saves a line): a block of 4
-//   bars or more played 2 to 4 times from the start of a section, the same
-//   chords each time, written once between repeat signs ("x3", "x4" over its
-//   end), with first and second endings when only the end of the second time
+// - repeats (3.8.0, foldOptions(): inside a section, so that the chart reads
+//   straight through, and only where that saves a line): a block of 4 bars
+//   or more played 2 to 4 times from the start of a section, the same chords
+//   each time, written once between repeat signs ("x3", "x4" over its end),
+//   with first and second endings when only the end of the second time
 //   differs, the rest of the section (half a block at most) after it; the
 //   end of a section of 4 bars or more alike (a chord held), half of them
 //   played twice. Each section is written in the way that takes the fewest
-//   lines, as it is when that takes as many (chartXml());
+//   lines, as it is when that takes as many (chartXml()). 3.16.0: sections
+//   of one kind alike one after the other (Verse 1 and Verse 2: the same
+//   bars, chords on the same beats; two of them may differ in their last bar
+//   or two), 2 to 4 of them, written once between repeat signs as one
+//   ("Verse 1-2" over them, the words of each one under the other), where
+//   that takes fewer lines than each written in its own way (joinable());
 // - the lines (3.8.0, src/chartfit.js): each section starts a line, and no
 //   line is wider than MuseScore 4 makes its own (else MuseScore moves the
 //   last measure to a line of its own, stretched across the page); spread
@@ -335,7 +340,7 @@ function foldOptions(sigs, chorded) {
 // Options: compact (trim and the pickup), repeats, ways (Map section -> the
 // way chosen; by default each section as it is).
 export const MAX_LINES = 4; // the times a block is played in a repeat, at most: the lines of words under it
-export function chartPlan(grid, { compact = false, repeats = false, ways: chosen = null } = {}) {
+export function chartPlan(grid, { compact = false, repeats = false, ways: chosen = null, joins = null } = {}) {
   const n = grid.bars.length;
   const chords = [];
   let before = null;
@@ -399,7 +404,18 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
   };
   const sigs = blocks.map((b) => span(b.lo, b.hi).map(sig));
   const chorded = blocks.map((b) => span(b.lo, b.hi).map((i) => hasChord(chords[i])));
-  const ways = blocks.map((b, q) => (repeats ? foldOptions(sigs[q], chorded[q]) : [[{ at: 0, p: b.hi - b.lo + 1, k: 1, t: 0 }]]));
+  // 3.16.0: the sections alike one after the other that may be written once
+  // (joinable()); those of `joins` (the index of the first) so, the others
+  // they take in left out.
+  const joinable = repeats ? joinableSections(blocks, sigs, chorded) : [];
+  for (const c of joinable) {
+    if (!joins || !joins.has(c.q)) continue;
+    blocks[c.q] = { ...blocks[c.q], join: c, title: joinTitle(span(c.q, c.q + c.k - 1).map((q) => blocks[q].title)) };
+    for (const q of span(c.q + 1, c.q + c.k - 1)) blocks[q] = { ...blocks[q], absorbed: true };
+  }
+  const ways = blocks.map((b, q) =>
+    b.join ? [[{ at: 0, p: sigs[q].length, k: b.join.k, t: b.join.t }]] : repeats ? foldOptions(sigs[q], chorded[q]) : [[{ at: 0, p: b.hi - b.lo + 1, k: 1, t: 0 }]],
+  );
 
   const plan = [];
   if (pickup) plan.push({ i: pickup.i, from: pickup.from, pickup: true, group: -1, passes: [pickup.i], fold: null });
@@ -409,9 +425,10 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
     plan.push({ i, from: 0, group: block, sectionStart: i === b.lo && b.name !== "", passes: [i], fold: null, ...more });
   };
   blocks.forEach((b, q) => {
+    if (b.absorbed) return; // written with the section before it (3.16.0)
     // Each section (or stretch) in the way chosen: its runs, each played once
     // or between repeat signs.
-    const runs = ways[q][Math.min(ways[q].length - 1, (chosen && chosen.get(q)) || 0)];
+    const runs = b.join ? ways[q][0] : ways[q][Math.min(ways[q].length - 1, (chosen && chosen.get(q)) || 0)];
     for (const r of runs) {
       const lo = b.lo + r.at;
       const at = plan.length;
@@ -435,8 +452,52 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
       tail.forEach((i, k) => put(i, q, { passes: [null, i], fold, ending: { n: 2, start: k === 0, stop: k === tail.length - 1 ? "discontinue" : null } }));
     }
   });
-  plan.ways = ways.map((list) => list.map((runs) => runs.filter((r) => r.k >= 2).length));
+  plan.ways = ways.map((list, q) => (blocks[q].join || blocks[q].absorbed ? [] : list.map((runs) => runs.filter((r) => r.k >= 2).length)));
+  plan.joinable = joinable;
   return plan;
+}
+
+// The sections alike one after the other (3.16.0): runs of 2 to MAX_LINES
+// sections of one kind (or one name of one's own), each right after the one
+// before, with chords, the same bars (signatures: chords on the same beats,
+// meter, tempo): [{q (the first), k (how many), t (0)}]; two whose last bar
+// or two differ (the rest the same, FOLD_LEAST - 1 bars at least): {q, k: 2,
+// t (the bars of their endings)}.
+function joinableSections(blocks, sigs, chorded) {
+  const out = [];
+  const same = (a, b, n) => span(0, n - 1).every((d) => sigs[a][d] === sigs[b][d]);
+  for (let q = 0; q < blocks.length - 1; ) {
+    const b = blocks[q];
+    const p = sigs[q].length;
+    const like = (r) => r < blocks.length && blocks[r].name === b.name && sigs[r].length === p;
+    if (!b.name || !chorded[q].some(Boolean)) {
+      q++;
+      continue;
+    }
+    let k = 1;
+    while (k < MAX_LINES && like(q + k) && same(q, q + k, p)) k++;
+    if (k >= 2) {
+      out.push({ q, k, t: 0 });
+      q += k;
+      continue;
+    }
+    const t = like(q + 1) ? [1, 2].find((n) => p - n >= FOLD_LEAST - 1 && same(q, q + 1, p - n)) : undefined;
+    if (t) {
+      out.push({ q, k: 2, t });
+      q += 2;
+      continue;
+    }
+    q++;
+  }
+  return out;
+}
+
+// The title over sections written once (3.16.0): Verse 1 and Verse 2 as
+// "Verse 1-2", A1 and A2 as "A1-2"; else their titles one after the other.
+function joinTitle(titles) {
+  const m = titles.map((t) => /^(.*?)(\d+)$/.exec(t || ""));
+  if (m.every((x) => x && x[1] === m[0][1])) return `${m[0][1]}${m[0][2]}-${m[m.length - 1][2]}`;
+  return titles.filter(Boolean).join(" / ");
 }
 
 // The words of the chart (3.8.0): for each measure of the plan, the <lyric>
@@ -609,6 +670,11 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   // fewest lines (foldOptions()), as it is when no way takes fewer, the
   // fewer repeats when two ways take as many.
   let plan = chartPlan(grid, { compact, repeats });
+  // The lines the measures of section q (group) take in a plan.
+  const linesOf = (p, widths, q) => {
+    const at = p.map((m, k) => (m.group === q ? k : -1)).filter((k) => k >= 0);
+    return at.length ? runLines(p, at[0], at[at.length - 1], cap, widthOf(p, widths), spread) : 0;
+  };
   if (repeats && plan.length) {
     const chosen = new Map();
     plan.ways.forEach((reps, q) => {
@@ -616,13 +682,21 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
       let best = null;
       reps.forEach((r, c) => {
         const p = c ? chartPlan(grid, { compact, repeats, ways: new Map([[q, c]]) }) : plan;
-        const at = p.map((m, k) => (m.group === q ? k : -1)).filter((k) => k >= 0);
-        const count = runLines(p, at[0], at[at.length - 1], cap, widthOf(p, write(p).widths), spread);
+        const count = linesOf(p, write(p).widths, q);
         if (!best || count < best.count || (count === best.count && r < best.r)) best = { c, count, r };
       });
       if (best.c) chosen.set(q, best.c);
     });
-    if (chosen.size) plan = chartPlan(grid, { compact, repeats, ways: chosen });
+    // 3.16.0: sections alike one after the other written once where the
+    // chart takes fewer lines so than with each in the way chosen for it
+    // (the lines of the whole chart: a short section shares a line).
+    const joins = new Set();
+    if (plan.joinable.length) {
+      const total = (p) => fitLines(p, cap, widthOf(p, write(p).widths), spread).size;
+      const apart = total(chosen.size ? chartPlan(grid, { compact, repeats, ways: chosen }) : plan);
+      for (const c of plan.joinable) if (total(chartPlan(grid, { compact, repeats, ways: chosen, joins: new Set([c.q]) })) < apart) joins.add(c.q);
+    }
+    if (chosen.size || joins.size) plan = chartPlan(grid, { compact, repeats, ways: chosen, joins });
   }
   const { measures, widths } = write(plan);
   const breaks = plan.length ? fitLines(plan, cap, widthOf(plan, widths), spread) : new Set();
