@@ -16,6 +16,14 @@
 // the tonic (F#m7 in C). A bass is spelled from its chord (D7/F#). Names that
 // would need Cb, Fb, E#, B# or a double sharp or flat are written as the key
 // writes its black keys (in Db: D, not Ebb).
+//
+// 3.15.0: the chords are written the one way EUTERIA writes them, the way
+// MuseScore prints them from the chart (src/chordspell.js): Dm7(b5) as Dm7b5,
+// CΔ7 as Cmaj7, A7(#5) as A7#5. A chord typed is written so (store()), so is
+// one shown (show()), and those read from a project or an analysis
+// (src/grid.js readChords()); the root and the bass as they were typed.
+
+import { spellSuffix } from "./chordspell.js";
 
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
 // The Italian names in capitals, so that the m of a minor chord stands out (REm7).
@@ -73,7 +81,7 @@ export function parseChord(text) {
 function quality(s) {
   const half = /ø|Ø|^(?:m|mi|min|-|−|–)7?\(?b5/.test(s);
   const dim = !half && /^(?:dim|o|°)/.test(s);
-  const minor = !half && !dim && /^(?:m(?!a)|-|−|–)/.test(s);
+  const minor = !half && !dim && /^(?:m(?!aj|a\d|a$)|-|−|–)/.test(s);
   const aug = /^(?:aug|\+)/.test(s) || /#5|\+5/.test(s);
   const dim7 = dim && /^(?:dim|o|°)7/.test(s);
   const six = !dim7 && /6/.test(s);
@@ -146,6 +154,31 @@ function parseWord(word) {
     } else break;
   }
   return null;
+}
+
+// A word written the one way (src/chordspell.js): a chord's suffix written
+// again, its root and bass as they were typed; any other word as it is.
+function spellWord(word) {
+  const w = parseWord(word);
+  if (!w) return word;
+  const core = word.slice(w.pre.length, word.length - w.post.length);
+  const root = (w.chord.italian ? ROOT_ITALIAN : ROOT_LETTER).exec(core)[0];
+  const tail = core.slice(root.length + w.chord.suffix.length); // "/E", or nothing
+  // (G7): the bracket closing the word is not the chord's.
+  let suffix = w.chord.suffix;
+  let close = "";
+  while (suffix.endsWith(")") && (suffix.match(/\(/g) || []).length < (suffix.match(/\)/g) || []).length) {
+    close += ")";
+    suffix = suffix.slice(0, -1);
+  }
+  return w.pre + root + spellSuffix(suffix, w.chord.glyphs) + close + tail + w.post;
+}
+
+// Every chord of a text (the chords of a beat: one or more words) written the
+// one way, the other words as they are.
+export function spellChords(text) {
+  if (!text) return text || "";
+  return String(text).split(" ").map(spellWord).join(" ");
 }
 
 // The key of a song from the texts of its chords: {pc, minor}, or null when
@@ -258,7 +291,8 @@ export function setNotation(n) {
 // `semitones`: show(text) is how a chord of the song looks in the key of now
 // and in the notation chosen (letters: in letters whatever was chosen),
 // store(text) brings a chord typed in the key of now back to the song's own
-// key (as it was typed). The views are made again when the notation changes.
+// key (as it was typed). Both write the chords the one way (spellChords()).
+// The views are made again when the notation changes.
 export function chordView(texts, semitones = 0, { letters = false } = {}) {
   const shift = Math.round(+semitones || 0);
   const italian = !letters && notation === "italian";
@@ -274,13 +308,14 @@ export function chordView(texts, semitones = 0, { letters = false } = {}) {
       if (!text) return "";
       let out = cache.get(text);
       if (out === undefined) {
-        out = transposeText(text, shift, now, italian);
+        out = transposeText(spellChords(text), shift, now, italian);
         cache.set(text, out);
       }
       return out;
     },
     store(text) {
-      return shift && text ? transposeText(text, -shift, own) : text || "";
+      const spelled = spellChords(text);
+      return shift && spelled ? transposeText(spelled, -shift, own) : spelled || "";
     },
   };
 }

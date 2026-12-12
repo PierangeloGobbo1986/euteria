@@ -20,14 +20,18 @@
 // before, no longer shown, is kept and written when no one is named.
 //
 // The chords are written as the song shows them now: in the key it is moved
-// to (Key), in letters. A chord symbol is its root, its kind (major,
-// minor-seventh, dominant…) and its degrees added, altered or left out, as
-// MusicXML has them: MuseScore writes the symbol again from those, not from
-// the text of the kind (G7(b9) is dominant with a flat 9 added, which
-// MuseScore shows as G7♭9). A suffix that cannot be read so (7alt, a word of
-// one's own) goes as the kind "other" with the suffix as its text, shown as
-// typed; N.C. and the other words (x2, Coda) as words over the staff. A bar
-// with only % repeats the chords of the bar before it.
+// to (Key), in letters, the one way EUTERIA writes them (3.15.0,
+// src/chordspell.js). A chord symbol is its root, its kind (major,
+// minor-seventh, dominant…), the text of the kind and its degrees added,
+// altered or left out, as MusicXML has them; MuseScore prints the text of the
+// kind and then the degrees (G7b9: dominant, "7", a flat 9 added; A7#5:
+// dominant, "7", the 5th raised), so the chart prints each chord as the app
+// shows it (before 3.15.0 the kind had a text of its own, A7#5 printed A+7).
+// A chord MuseScore would print otherwise from its kind (Cm(maj9),
+// Cdim(maj7), C7alt) or a suffix EUTERIA cannot read (a word of one's own)
+// goes as the kind "other" with its text, which MuseScore prints as it is;
+// N.C. and the other words (x2, Coda) as words over the staff. A bar with
+// only % repeats the chords of the bar before it.
 //
 // The chart made compact (3.6.0, chartPlan(): what the app asks for; by
 // default every bar is written, as before):
@@ -65,6 +69,7 @@
 import { fitLines, runLines, lineSpaces, headerSpaces } from "./chartfit.js";
 import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
+import { readSuffix, spellParts, spellSuffix, xmlParts } from "./chordspell.js";
 import { sectionTitles } from "./sections.js";
 
 const DIVISIONS = 12; // per quarter note: eighths, sixteenths and thirds fit
@@ -109,145 +114,16 @@ export const sameCredits = (a, b) => DETAIL_FIELDS.every((k) => ((a && a[k]) || 
 
 // ----- the chords ---------------------------------------------------------------------------
 
-// A suffix with its brackets and commas gone and the signs written as letters:
-// 7(b9,#11) as 7b9#11, Δ as maj7 (Δ9 as maj9), ø as m7b5.
-function normalise(suffix) {
-  return suffix
-    .replace(/♭/g, "b")
-    .replace(/♯/g, "#")
-    .replace(/[−–]/g, "-")
-    .replace(/[Δ∆^](?=\d)/g, "maj")
-    .replace(/[Δ∆^]/g, "maj7")
-    .replace(/[øØ]7?/g, "m7b5")
-    .replace(/°/g, "dim")
-    .replace(/[()[\],\s]/g, "");
-}
-
-const sign = (s) => (s === "#" || s === "+" ? 1 : s === "b" || s === "-" ? -1 : 0);
-
-// What a chord's suffix says, as MusicXML writes it: {kind, text, degrees:
-// [{value, alter, type}]}, or null when it cannot be read.
+// What a chord's suffix says, as MusicXML writes it (3.15.0,
+// src/chordspell.js xmlParts()): {kind, text, degrees: [{value, alter,
+// type}]}, or null when it goes as its text (the kind "other").
 export function chordKind(suffix) {
-  let s = normalise(suffix || "");
-  if (s === "5") return { kind: "power", text: "5", degrees: [] };
-  let m;
-  let quality = "major"; // major, minor, minmaj, dim, dim7, half, aug
-  let seventh = null; // "minor" (7) or "major" (maj7)
-  let ext = 0; // 7, 9, 11, 13
-  let six = false;
-  const take = (re) => {
-    m = re.exec(s);
-    if (m) s = s.slice(m[0].length);
-    return !!m;
-  };
-  // The quality.
-  if (take(/^(?:m|mi|min|-)\/?(?:maj|ma|M)(7|9|11|13)/)) {
-    quality = "minmaj";
-    seventh = "major";
-    ext = +m[1];
-  } else if (take(/^(?:m|mi|min|-)7b5/)) quality = "half";
-  else if (take(/^(?:dim|o)7/)) quality = "dim7";
-  else if (take(/^(?:dim|o)/)) quality = "dim";
-  else if (take(/^(?:aug|\+)/)) quality = "aug";
-  else if (take(/^(?:min|mi|m|-)(?!aj|a7|a9)/)) quality = "minor";
-  // The sixth, the seventh and what is over it.
-  if (!seventh && !six) {
-    if (take(/^(?:maj|ma|Maj|MA|M)(7|9|11|13)/)) {
-      seventh = "major";
-      ext = +m[1];
-    } else if (take(/^(?:maj|ma|Maj|M)(?![a-z0-9])/)) {
-      // Cmaj, CM: the major triad
-    } else if (take(/^6\/?9/)) {
-      six = true;
-      ext = 9;
-    } else if (take(/^6/)) six = true;
-    else if (take(/^(7|9|11|13)/)) {
-      seventh = "minor";
-      ext = +m[1];
-    }
-  }
-  // What follows: sus, add, no, alt, the alterations.
-  const degrees = [];
-  let sus = 0;
-  let alt = false;
-  let fifth = 0;
-  while (s) {
-    if (take(/^sus(2|4)?/)) sus = m[1] === "2" ? 2 : 4;
-    else if (take(/^add([#b]?)(2|4|9|11|13)/)) degrees.push({ value: +m[2], alter: sign(m[1]), type: "add" });
-    else if (take(/^(?:no|omit)(3|5)/)) degrees.push({ value: +m[1], alter: 0, type: "subtract" });
-    else if (take(/^alt/)) alt = true;
-    else if (take(/^([#b+-])5/)) fifth = sign(m[1]);
-    else if (take(/^([#b+-])(9|11|13)/)) degrees.push({ value: +m[2], alter: sign(m[1]), type: "add" });
-    else if (!seventh && !six && take(/^(7|9|11|13)/)) {
-      seventh = "minor";
-      ext = +m[1];
-    } else return null;
-  }
-  if (alt) return null; // shown as typed (kind "other")
-  let kind;
-  const ninth = { 7: "seventh", 9: "ninth", 11: "11th", 13: "13th" };
-  if (quality === "half") kind = "half-diminished";
-  else if (quality === "dim7") kind = "diminished-seventh";
-  else if (quality === "dim") kind = "diminished";
-  else if (quality === "minmaj") {
-    kind = "major-minor";
-    for (const v of [9, 11, 13]) if (ext >= v) degrees.unshift({ value: v, alter: 0, type: "add" });
-  } else if (quality === "aug") {
-    if (seventh === "minor") kind = "augmented-seventh";
-    else {
-      kind = "augmented";
-      if (seventh === "major") degrees.unshift({ value: 7, alter: 1, type: "add" });
-    }
-  } else if (six) {
-    kind = quality === "minor" ? "minor-sixth" : "major-sixth";
-    if (ext === 9) degrees.unshift({ value: 9, alter: 0, type: "add" });
-  } else if (quality === "minor") kind = seventh === "major" ? "major-minor" : seventh ? `minor-${ninth[ext]}` : "minor";
-  else if (seventh === "major") kind = `major-${ninth[ext]}`;
-  else if (seventh === "minor") kind = ext === 7 ? "dominant" : `dominant-${ninth[ext]}`;
-  else kind = "major";
-  // A suspended chord: its kind, the seventh and what is over it added.
-  if (sus) {
-    if (!["major", "dominant", "dominant-ninth", "dominant-11th", "dominant-13th", "major-seventh", "major-ninth"].includes(kind)) return null;
-    const over = seventh ? [7, 9, 11, 13].filter((v) => v <= ext) : [];
-    for (const v of over.reverse()) degrees.unshift({ value: v, alter: v === 7 && seventh === "major" ? 1 : 0, type: "add" });
-    kind = sus === 2 ? "suspended-second" : "suspended-fourth";
-  }
-  // The fifth raised (7#5: an augmented seventh) or lowered.
-  if (fifth) {
-    if (fifth > 0 && kind === "dominant") kind = "augmented-seventh";
-    else if (fifth > 0 && kind === "major") kind = "augmented";
-    else if (fifth < 0 && kind === "minor-seventh") kind = "half-diminished";
-    else if (fifth < 0 && kind === "minor") kind = "diminished";
-    else degrees.push({ value: 5, alter: fifth, type: "alter" });
-  }
-  const TEXT = {
-    major: "",
-    minor: "m",
-    augmented: "+",
-    diminished: "dim",
-    dominant: "7",
-    "major-seventh": "maj7",
-    "minor-seventh": "m7",
-    "diminished-seventh": "dim7",
-    "augmented-seventh": "+7",
-    "half-diminished": "m7b5",
-    "major-minor": "m(maj7)",
-    "major-sixth": "6",
-    "minor-sixth": "m6",
-    "dominant-ninth": "9",
-    "major-ninth": "maj9",
-    "minor-ninth": "m9",
-    "dominant-11th": "11",
-    "major-11th": "maj11",
-    "minor-11th": "m11",
-    "dominant-13th": "13",
-    "major-13th": "maj13",
-    "minor-13th": "m13",
-    "suspended-second": "sus2",
-    "suspended-fourth": "sus4",
-  };
-  return { kind, text: TEXT[kind] ?? "", degrees };
+  const p = readSuffix(suffix);
+  return p ? xmlParts(p) : null;
 }
+
+// The flats and sharps of a chord's text as letters (MuseScore prints b and # as ♭ and ♯).
+const ascii = (text) => text.replace(/♭/g, "b").replace(/♯/g, "#");
 
 // A note as MusicXML spells it: its letter and its sharps or flats.
 function step(n) {
@@ -256,14 +132,15 @@ function step(n) {
 
 // A word of a chord text as an element of the chart: {harmony (XML)} for a
 // chord, {words} for anything else (N.C., x2, Coda).
-function chartWord(word) {
+export function chartWord(word) {
   const chord = parseChord(word);
   if (!chord) return { words: word };
   const root = step(chord.root);
   let x = `<harmony print-frame="no"><root><root-step>${root.step}</root-step>${root.alter ? `<root-alter>${root.alter}</root-alter>` : ""}</root>`;
-  const k = chordKind(chord.suffix);
+  const parts = readSuffix(chord.suffix);
+  const k = parts ? xmlParts(parts) : null;
   if (k) x += `<kind text="${esc(k.text)}">${k.kind}</kind>`;
-  else x += `<kind text="${esc(chord.suffix)}">other</kind>`;
+  else x += `<kind text="${esc(ascii(parts ? spellParts(parts) : chord.suffix))}">other</kind>`;
   if (chord.bass) {
     const b = step(chord.bass);
     x += `<bass><bass-step>${b.step}</bass-step>${b.alter ? `<bass-alter>${b.alter}</bass-alter>` : ""}</bass>`;
@@ -277,7 +154,7 @@ function chartWord(word) {
 }
 
 // A chord as MuseScore shows it over the chart (its root, flat or sharp, the
-// text of its kind, its bass): to know its width (src/chartfit.js).
+// chord written the one way, its bass): to know its width (src/chartfit.js).
 function chordShown(word) {
   const chord = parseChord(word);
   if (!chord) return null;
@@ -285,8 +162,7 @@ function chordShown(word) {
     const { step: letter, alter } = step(n);
     return letter + (alter < 0 ? "\u266d".repeat(-alter) : "\u266f".repeat(Math.max(0, alter)));
   };
-  const k = chordKind(chord.suffix);
-  return name(chord.root) + (k ? k.text : chord.suffix) + (chord.bass ? `/${name(chord.bass)}` : "");
+  return name(chord.root) + spellSuffix(chord.suffix) + (chord.bass ? `/${name(chord.bass)}` : "");
 }
 
 // ----- the chart ----------------------------------------------------------------------------

@@ -35,6 +35,7 @@
 // and those after the playhead of Detect tempo from here, go.
 
 import { readSections, sectionsFields } from "./sections.js";
+import { spellChords } from "./chordnames.js";
 import { readNotes, notesFields } from "./notes.js";
 
 const METER_BEATS = { "4/4": 4, "3/4": 3, "6/8": 6 };
@@ -226,7 +227,9 @@ export function toSlots(value, meter) {
 
 // The chords of a project, or of the edits kept in this browser ({bar index:
 // slots, or a text}), as the slots of `meter` (a function of the bar's
-// index, in a grid in parts): Map(bar index -> slots).
+// index, in a grid in parts): Map(bar index -> slots). 3.15.0: written the
+// one way EUTERIA writes them (src/chordspell.js: Dm7(b5) as Dm7b5), those
+// of a project saved before too.
 function readChords(fields, meter) {
   const chords = new Map();
   if (!fields || typeof fields !== "object") return chords;
@@ -235,7 +238,7 @@ function readChords(fields, meter) {
     if (!/^-?\d+$/.test(String(k).trim())) continue;
     const i = parseInt(k, 10);
     const slots = toSlots(v, meterOf(i));
-    if (slots) chords.set(i, slots);
+    if (slots) chords.set(i, slots.map(spellChords));
   }
   return chords;
 }

@@ -55,7 +55,13 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. 3.7.0 stays in the branch `v3.7.0`, to go
+text sung again. **3.15.0** (December 2026): one way of writing the chords, the one MuseScore
+prints from the chart (letters, no brackets: A7(#5) is written A7#5, Dm7(b5) Dm7b5, CΔ7 Cmaj7),
+applied when a chord is typed, pasted, detected, opened or taken in, and shown in the guide
+(*How to write chords*); the chart writes every chord so that MuseScore prints it as the app
+shows it (before, A7#5 printed A+7, Cm(maj9) lost its 9th, Cdim(maj7) its seventh), checked
+with MuseScore on 168 spellings; in the *Lyrics* card a double-click on a chord, or over a
+beat, writes the chord there; the guide reviewed. 3.7.0 stays in the branch `v3.7.0`, to go
 back to if need be; version 2 is no longer kept (December 2026).
 
 - The app: https://pierangelogobbo1986.github.io/euteria/
@@ -333,7 +339,18 @@ song's own bars do that better, whatever the copy, and a file of 3.1 still impor
 fingerprint left unread).
 
 *Export for MuseScore* (2.8), in the same tab, writes the bars and chords as a chord chart
-in MusicXML, in the key of now, with a new line at each section. Made compact (3.6.0,
+in MusicXML, in the key of now, with a new line at each section. Each chord goes as the app
+shows it (3.15.0): its kind (major, minor-seventh, dominant…), the text of the kind (the chord
+itself: "7", "m7b5", "maj7", "m(maj7)", "sus4", "aug", "6") and its notes altered, added or
+left out as degrees, as MuseScore writes them (the 5th altered, the others added): MuseScore
+prints the text of the kind and then the degrees, so A7#5 (dominant "7", the 5th raised)
+prints A7#5, Dm7b5 (half-diminished "m7b5") Dm7b5, C69 (major-sixth "6", the 9th added) C69.
+A chord MuseScore would print otherwise from a kind (Cm(maj9), Cdim(maj7), C7alt, Cmaj7sus4)
+or one not read goes as the kind *other* with its text, which MuseScore prints as it is.
+Before 3.15.0 each kind had a text of its own, which MuseScore printed instead of the chord as
+typed: A7#5 printed A+7 (augmented-seventh "+7"), Dm7(b5) Dm7b5, C6/9 C69, Cm(maj9) Cm(maj7)
+(the 9th lost) and Cdim(maj7) Cdim. Checked with MuseScore (`mscore3`, which reads chord
+symbols as MuseScore 4 does): the chart of 168 spellings, each printed as the app shows it. Made compact (3.6.0,
 `chartPlan()` in `src/musicxml.js`): it starts at the first bar with a chord (or the first
 section, when that comes before: an intro of drums alone, named) and ends at the last one
 (or the last section); the one bar with chords right before the first section, that section
@@ -542,8 +559,20 @@ Mac) move the words selected a beat; a double-click writes a word again in its p
 keeps it, Esc leaves it; more words split it, all on its time; none takes it away); Backspace
 (or Delete) takes the words selected away; Esc, or a click elsewhere, lets them go.
 
-The words missing (3.12.0, `writeWords()`): a double-click where there is no word (an empty beat
-in *Bars*; a space, a chord or a bar line in *Text and chords*) opens a box there; Return, or a
+The chords (3.15.0, `writeChordAt()`): a double-click on a chord, or over a beat where none is
+shown (in *Text and chords* over a word, or an empty bar), opens a field in its place with the
+chord of that beat as shown (in the key of now); Return writes it as the fields of *Bars and
+chords* do (`editor.writeBeat()`: the one way EUTERIA writes chords, kept in the song's own key;
+several spread over the beats after it in the bar; none takes the chord of the beat away), Tab
+writes it and opens the field of the next beat with a place for a chord (in *Bars* every beat;
+in *Text and chords* those drawn; Shift+Tab back), Esc leaves it, a click elsewhere writes it;
+one step to undo. A chord shown at the start of a line as the one playing there is written on
+that beat. On a computer; the smartphone's card reads only.
+
+The words missing (3.12.0, `writeWords()`): a double-click on the words' line where there is no
+word (an empty beat in *Bars*, under its chord; a space in *Text and chords*, or, 3.15.0, the
+line kept under the chords of a row of chords, on a computer and not printed; before 3.15.0 a
+chord too) opens a box there; Return, or a
 click elsewhere, writes its words on that beat (the first where the *Vocals* track starts a
 sound in it, as a word dropped there; the others after it, on the same beat), selected: into
 the line of the words around them when both are in one line, else the nearer line within a bar
@@ -761,7 +790,9 @@ open:
   there (the first tap only selects). With a beat chosen so (or a field clicked, or Tab and
   ← → among the fields), Ctrl+C or ⌘C copies its chord alone, and Ctrl+V or ⌘V puts a chord
   copied alone on the beat of the field, in every bar selected; after a first click they
-  copy and paste the bars, as before (*Copy* and *Paste* always do). Dragging
+  copy and paste the bars, as before (*Copy* and *Paste* always do). 3.15.0: a chord typed
+  is written the one way EUTERIA writes chords (below) when its field is left (Tab, Return,
+  a click elsewhere), the field showing it so. Dragging
   along the chords (or shift-click) selects several bars (the bar numbers are for the
   loop). No bar is selected when a song opens, so the keys stay the transport's (← → five
   seconds) until a bar is chosen; ‹ and › start from the bar at the playhead, and Escape
@@ -829,7 +860,28 @@ open:
   ticked or 0 with it unticked), each change one step to undo (the key with the chords it
   moved). A chord typed is kept in the song's own key, so the project saved is the same in any
   key. The analysis shared (*Share analysis*, the community) has the chords as shown (3.14.0),
-  and one taken in is shown as it was shared, kept moved back. Only chord names move: a
+  and one taken in is shown as it was shared, kept moved back.
+- **How the chords are written** (3.15.0, `src/chordspell.js`): one way for each chord, the
+  one MuseScore prints from the chart, so that the chart prints what the app shows. In
+  letters, without brackets, the notes altered or added after the chord from the lowest: C,
+  Cm, Cdim, Caug, Csus4, Csus2, C5, C6, Cm6, C69, C7, Cmaj7, Cm7, Cm7b5, Cdim7, Cm(maj7),
+  C7#5, Cmaj7#5, C9, Cmaj9, Cm9, C11, Cm11, C13, Cm13, C7sus4, C9sus4, C7b9, C7#9, C7b5,
+  C7#11, C7b13, C7b9b13, C13#11, Cmaj7#11, Cm9b5, Cadd9, Cmadd9, C7add13, C7no3, C7alt;
+  brackets only where MuseScore writes them (Cm(maj7), Cm(maj9), Cdim(maj7), and the notes
+  altered of a triad: C(b5), Cm(#5)). A chord is read whichever way it is typed (m, mi, min or
+  - for a minor; maj, M, Δ or ^ for a major seventh; dim, o or °; aug or +; ø; the notes in
+  brackets, with commas, + and - for # and b; add9, (9) or /9; 7(9) is a ninth, 9(13) a
+  thirteenth, 7(13) a seventh with the 13th added) into its parts (`readSuffix()`: the
+  third, the seventh and how far the chord goes, the sixth, sus, the 5th, 9th, 11th and 13th
+  altered, the notes added and left out, alt) and written again from them (`spellParts()`);
+  written so it stays so. The root and the bass stay as typed (in letters or in the Italian
+  names; ♭ and ♯ typed, the suffix's too). What cannot be read (two ninths, C7b9#9; a word
+  of one's own) stays as typed. Written so: a chord typed in the fields of *Bars and chords*
+  or in the *Lyrics* card (`chordView().store()`), those of a project or an analysis read
+  (`src/grid.js readChords()`: a song saved before shows them so, the same chords), and every
+  chord shown (`chordView().show()`); the chords detected are written so already. The
+  guide's *How to write chords* has the table of what to type and what it becomes (its
+  entries checked by the tests). Only chord names move: a
   root (C to B, or DO to SI), its sharp or flat, what follows it as it is (m7, maj7,
   7(b9), sus4, ø, 6/9…) and a bass after "/"; other words (N.C., %, x2, Coda, Solo) stay
   as they are. The new names are spelled from the key of the song, estimated from its
@@ -1277,7 +1329,8 @@ travel as files (for example over WhatsApp).
   chord may start on, four in 4/4, three in 3/4, two in 6/8, `""` where none starts, for
   example `"6": ["Dm7", "", "G7", ""]`. Before 2.7 a bar had one text (`"Dm7 G7"`); such
   a project opens with its chords spread over the bar (two on beats 1 and 3) and is saved
-  with slots.
+  with slots. 3.15.0: the chords read are written the one way EUTERIA writes them
+  (`readChords()`: `"Dm7(b5)"` read as `"Dm7b5"`), and are saved so.
 - **The clips** (2.10): `audio.clips` keys every track cut in EUTERIA Web (`"original"`,
   a stem, `"take-<id>"`) to its clips, in the order they were placed (2.15: they may
   overlap, the last one on top; before, they never did and were in the order they play):
@@ -1997,7 +2050,7 @@ file and kept (`app.baseFiles`), and they go back in as they were if it comes ba
   (`engine*.js`), the player (`player.js`), the export worker (`render-worker.js`), the
   library (`library.js`, `library-worker.js`), recent files (`recent.js`), per-song
   settings (`settings.js`), the grid and chords of a project, and their editing
-  (`grid.js`), the clips of the tracks (`clips.js`), chord names read and transposed (`chordnames.js`), the chord chart in
+  (`grid.js`), the clips of the tracks (`clips.js`), chord names read and transposed (`chordnames.js`), the one way of writing them (`chordspell.js`), the chord chart in
   MusicXML (`musicxml.js`) and the width of its lines in MuseScore 4 (`chartfit.js`), what an audio file says of itself in its tags (`tags.js`), the analysis shared on its own, pasted onto the song's bars and moved by the arrows (`shared.js`), the lyrics, placed on the recording by Whisper (`lyrics.js`, `lyrics-align.js`, `whisper-engine.js`), the tuning of a song measured (`tuning.js`), the metronome's
   settings and clicks (`metronome.js`), waveform envelopes (`peaks.js`), the recording of takes (`recorder.js`)
   and their level (`level.js`),

@@ -80,8 +80,8 @@ function labelLyricsHow() {
     const el = document.querySelector(`#stage-head .ls-how[data-view=${view}]`);
     if (el) setText(el, text);
   };
-  how("bars", tr("Drag a word to the beat where it is sung: those it passes are pushed on. Click: the song from its bar · Shift-click: more words · {alt}: a beat · Double-click a word: write it again; elsewhere: write the words missing · {keys}: copy, cut, paste on the beat clicked · Backspace: take them away", keys));
-  how("text", tr("Click: the song from its bar · Shift-click: more words · {alt}: a beat · Double-click a word: write it again; elsewhere: write the words missing · {keys}: copy, cut, paste on the beat clicked · Backspace: take them away · To drag the words: Bars", keys));
+  how("bars", tr("Drag a word to the beat where it is sung: those it passes are pushed on. Click: the song from its bar · Shift-click: more words · {alt}: a beat · Double-click a word: write it again; a chord, or over a beat: write the chord; the words' line elsewhere: write the words missing · {keys}: copy, cut, paste on the beat clicked · Backspace: take them away", keys));
+  how("text", tr("Click: the song from its bar · Shift-click: more words · {alt}: a beat · Double-click a word: write it again; a chord, or over a word: write the chord; a space, or under the chords: write the words missing · {keys}: copy, cut, paste on the beat clicked · Backspace: take them away · To drag the words: Bars", keys));
 }
 
 // Shortcuts (a computer, 2.14): the keys, and what the mouse does in the
@@ -119,7 +119,7 @@ function renderShortcuts() {
     [tr("Sections"), tr("Click: a section (or a bar); again on the bars selected: their name")],
     [tr("Notes"), tr("Click a bar or a note, or drag along bars, and write. After a section: a click on its bars, the note of the section; again, the note of one bar")],
     [tr("Resting on a lane"), tr("The notes, the chords and the sections, whole")],
-    [tr("Lyrics"), tr("Click a word: the song from its bar. In Bars, drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again; double-click where there is no word: write the words missing")],
+    [tr("Lyrics"), tr("Click a word: the song from its bar. In Bars, drag it to the beat where it is sung (the words it passes are pushed on); shift-click: more words; double-click: write it again. Double-click a chord, or over a beat: write the chord (Tab: the next beat). Double-click on the words' line where there is no word: write the words missing")],
   ];
   const fill = (dl, rows) => {
     dl.textContent = "";
@@ -3258,6 +3258,9 @@ function wireLyrics() {
     shown: () => stageNow() === "lyrics",
     boxOpen: () => !!lyricsPanel && lyricsPanel.boxOpen,
     locked: () => !!lyricsPanel && lyricsPanel.busy,
+    // 3.15.0: a chord written on a beat from the card, as the fields write it.
+    writeChord: (bar, slot, text) => editor.writeBeat(bar, slot, text),
+    chordsLocked: () => editor.locked,
   });
 }
 

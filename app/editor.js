@@ -636,7 +636,8 @@ export class Editor {
 
   // What was typed in the fields (only: in that one) goes to their beats in
   // the bars selected: one chord on its beat, several spread over the rest of
-  // the bar, nothing removes the chord of that beat.
+  // the bar, nothing removes the chord of that beat. 3.15.0: written the one
+  // way EUTERIA writes chords (src/chordspell.js), the field showing it so.
   commitInput(only = null) {
     const t = this.target;
     if (!t) return;
@@ -647,8 +648,11 @@ export class Editor {
       if (only !== null && k !== only) continue;
       const text = this.slots[k].value.trim().replace(/\s+/g, " ");
       if (text === (this.shown[k] || "")) continue;
-      this.shown[k] = text;
-      edits.push([k, chordWords(names.store(text))]); // in the song's own key
+      const stored = names.store(text); // in the song's own key
+      const shown = names.show(stored);
+      this.shown[k] = shown;
+      this.slots[k].value = shown;
+      edits.push([k, chordWords(stored)]);
     }
     if (!edits.length) return;
     this._setChords(t.lo, t.hi, (j, current) => {
@@ -664,6 +668,26 @@ export class Editor {
     });
     // The chords spread over the next beats show in their fields.
     if (edits.some(([, words]) => words.length > 1)) this.loadInput();
+  }
+
+  // A chord written on beat k of bar `bar` (3.15.0, from the Lyrics card), as
+  // the fields write it: typed in the key of now, kept in the song's own,
+  // written the one way; several spread over the beats after it, none takes
+  // the chord of the beat away. One step to undo. true: the chords changed.
+  writeBeat(bar, k, text) {
+    if (!this.ctx.player.song || this.locked || !(bar >= 0 && bar < this.grid.bars.length)) return false;
+    this.commitInput();
+    const m = slotCount(barMeter(this.grid, bar));
+    if (!(k >= 0 && k < m)) return false;
+    const words = chordWords(this.names.store(String(text || "").trim().replace(/\s+/g, " ")));
+    const current = this.grid.chords.get(bar) || null;
+    const slots = current ? toSlots(current, barMeter(this.grid, bar)) || new Array(m).fill("") : new Array(m).fill("");
+    if (words.length <= 1) slots[k] = words[0] || "";
+    else spread(words, m - k).forEach((w, q) => (slots[k + q] = w));
+    if (slots.every((w, q) => w === ((current && current[q]) || ""))) return false;
+    this._setChords(bar, bar, () => slots);
+    this.loadInput();
+    return true;
   }
 
   // ----- the notes (2.21) --------------------------------------------------------------

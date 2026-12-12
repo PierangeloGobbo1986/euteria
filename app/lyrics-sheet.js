@@ -42,7 +42,13 @@
 // beat marked or before the words selected, in that rhythm, the words after
 // them pushed on (pasteWords(); text from elsewhere, a beat each). All words
 // alike (3.10.0 to 3.11.0: those placed by hand blue); those without a time
-// yet, dashed, after the word before them. Every change is a step to undo.
+// yet, dashed, after the word before them. 3.15.0: a double click on a chord,
+// or over a beat (a word) where none is shown, writes the chord of that beat
+// (writeChordAt(): as the fields of Bars and chords do, the one way EUTERIA
+// writes chords); the box for the words missing opens on the words' line
+// (in the bars, under the chords; in a row of chords of the text, on the line
+// under its chords, kept for them on a computer). Every change is a step to
+// undo.
 
 import { tr } from "../src/i18n.js";
 import { beatOf, wordAt, shiftWords, slotsOf, slotIndexAt, rewriteWord, dropWords, voiceOnsets, placedCount, writeWords, copyWords, pasteWords } from "../src/lyrics.js";
@@ -75,7 +81,10 @@ export class LyricsSheet {
   // new value when the chords are shown otherwise), voice() (a promise of
   // the Vocals track's voice, or of null), shown() (whether the card is),
   // boxOpen() (the words being changed as text: the box in its place),
-  // locked() (the words being aligned: read only meanwhile)}.
+  // locked() (the words being aligned: read only meanwhile), writeChord(bar,
+  // slot, text) (3.15.0: a chord written on a beat, as typed in the key of
+  // now; true when the chords changed), chordsLocked() (the chords not to be
+  // changed now)}.
   constructor(ctx) {
     this.ctx = ctx;
     this.card = $("lyrics-sheet");
@@ -96,7 +105,7 @@ export class LyricsSheet {
     this.head = null; // the line running across the bar playing
     this.press = null; // a pointer down on the card
     this.drag = null;
-    this.edit = null; // the word being written again: {i, input}
+    this.edit = null; // the word (or chord: {input, chord: {bar, slot}}) being written: {i, input}
     this.handScroll = 0; // when the card was last scrolled by hand
     this.voiceNow = null; // the voice, once read (for where a word moved goes)
     this.song = null; // the song the card is drawn for
@@ -446,7 +455,11 @@ export class LyricsSheet {
     let seg = null;
     const close = () => {
       // A bar with nothing on it (held, or without a chord): a space, to see it.
-      if (seg && !seg.querySelector(".lt-cell")) seg.append(rest(+seg.dataset.bar, 0, line));
+      if (seg && !seg.querySelector(".lt-cell")) {
+        const r = rest(+seg.dataset.bar, 0, line);
+        if (!line && this.under()) r.append(under());
+        seg.append(r);
+      }
     };
     const piece = (bar) => {
       if (seg && +seg.dataset.bar === bar) return seg;
@@ -501,7 +514,7 @@ export class LyricsSheet {
           }
         } else cell.classList.add("lt-rest");
         cell.append(w);
-      }
+      } else if (this.under()) cell.append(under());
       piece(bar).append(cell);
     }
     close();
@@ -554,12 +567,14 @@ export class LyricsSheet {
     this.wordEls = [];
     this.segs = new Map();
     this.rowOf = [];
+    this.printing = true;
     try {
       if (!grid.bars.length || !placedCount(lyrics)) return this.plain(lyrics, false, false);
       const slots = slotsOf(grid);
       return this.textOf(lyrics, grid, slots, this.places(lyrics, grid, slots));
     } finally {
       [this.wordEls, this.segs, this.rowOf] = keep;
+      this.printing = false;
     }
   }
 
@@ -831,6 +846,11 @@ export class LyricsSheet {
   dbl(e) {
     if (!this.editable()) return;
     const w = e.target.closest(".lw");
+    const ch = !w && e.target.closest(".ls-chord, .lt-ch");
+    if (ch) {
+      this.writeChordAt(ch);
+      return;
+    }
     if (!w) {
       const cell = e.target.closest(".ls-beat, .lt-cell");
       if (cell) this.writeAt(cell);
@@ -925,6 +945,93 @@ export class LyricsSheet {
       }
     });
     input.addEventListener("blur", () => done(true));
+  }
+
+  // ----- a chord written (3.15.0) ------------------------------------------------------
+
+  // The chords can be written here: a computer, the words not being aligned,
+  // the song in bars, the chords not locked.
+  chordsEditable() {
+    return this.editable() && !!this.ctx.writeChord && !!this.drawn && !this.drawn.plain && this.drawn.grid.bars.length > 0 && !(this.ctx.chordsLocked && this.ctx.chordsLocked());
+  }
+
+  // A double click on a chord or where one goes (el: .ls-chord, .lt-ch): a
+  // field in its place with the chord of that beat as shown (in the key of
+  // now). Return writes it (none takes it away, several spread over the
+  // beats after it; EUTERIA writes it the one way, kept in the song's own
+  // key), Tab writes it and goes on to the next beat with a place for a
+  // chord (Shift: back), Esc leaves it; a click elsewhere writes it.
+  writeChordAt(el) {
+    if (!this.chordsEditable()) return;
+    const cell = el.closest(".ls-beat, .lt-cell");
+    if (!cell) return;
+    const bar = +cell.dataset.bar;
+    const slot = +cell.dataset.slot;
+    if (!(bar >= 0 && bar < this.drawn.grid.bars.length)) return;
+    const was = this.ctx.chord(bar, slot) || "";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "ls-edit ls-chord-edit";
+    input.value = was;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.size = Math.max(4, was.length + 2);
+    input.placeholder = tr("chord");
+    input.setAttribute("aria-label", tr("The chord on this beat"));
+    this.edit = { input, chord: { bar, slot } };
+    this.sel = null;
+    this.showSel();
+    el.textContent = "";
+    el.append(input);
+    input.focus();
+    input.select();
+    const done = (keep, step = 0) => {
+      if (!this.edit || this.edit.input !== input) return;
+      const value = input.value.trim().replace(/\s+/g, " ");
+      this.edit = null;
+      this.drawn = null; // drawn again
+      if (keep && value !== was) this.ctx.writeChord(bar, slot, value);
+      this.render();
+      if (step) {
+        const next = this.chordPlace(bar, slot, step);
+        if (next) this.writeChordAt(next);
+      }
+    };
+    input.addEventListener("keydown", (k) => {
+      if (k.key === "Enter") {
+        k.preventDefault();
+        done(true);
+      } else if (k.key === "Escape") {
+        k.preventDefault();
+        k.stopPropagation();
+        done(false);
+      } else if (k.key === "Tab" && !k.altKey && !k.metaKey && !k.ctrlKey) {
+        k.preventDefault();
+        done(true, k.shiftKey ? -1 : 1);
+      }
+    });
+    input.addEventListener("blur", () => done(true));
+  }
+
+  // The place for a chord after (step 1) or before (-1) beat `slot` of bar
+  // `bar` as the card shows them now: in the bars every beat, in the text
+  // those drawn (a chord, a word, an empty bar). null: none.
+  chordPlace(bar, slot, step) {
+    if (!this.drawn || this.drawn.plain || !this.drawn.grid.bars.length) return null;
+    const slots = slotsOf(this.drawn.grid);
+    const at = slots.first[bar] + slot;
+    let best = null;
+    let bestG = step > 0 ? Infinity : -Infinity;
+    for (const el of this.body.querySelectorAll(".ls-chord, .lt-ch")) {
+      const cell = el.closest(".ls-beat, .lt-cell");
+      if (!cell) continue;
+      const g = slots.first[+cell.dataset.bar] + (+cell.dataset.slot || 0);
+      if (step > 0 ? g > at && g < bestG : g < at && g > bestG) {
+        best = el;
+        bestG = g;
+      }
+    }
+    return best;
   }
 
   // ----- copy, cut, paste (3.12.0) -----------------------------------------------------
@@ -1057,9 +1164,23 @@ export class LyricsSheet {
   editable() {
     return !this.ctx.phone && !this.ctx.locked();
   }
+
+  // Under a row of chords of the text, a line for the words (3.15.0: a double
+  // click on a chord writes the chord; under it, the words missing, a line of
+  // their own): a computer, on screen (not printed).
+  under() {
+    return !this.ctx.phone && !this.printing;
+  }
 }
 
 const slotsAt = (grid, i) => slotTimes(grid, i);
+
+// The line under the chords of a row of chords, for the words missing (3.15.0).
+function under() {
+  const w = document.createElement("span");
+  w.className = "lt-ws lt-under";
+  return w;
+}
 
 // A beat of the text with nothing on it (in a line: no word): a space.
 function rest(bar, slot, line) {
