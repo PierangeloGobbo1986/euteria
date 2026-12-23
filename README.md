@@ -55,7 +55,9 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.17.0** (December 2026): in the *Lyrics* card a click on a beat marks only
+text sung again. **3.17.1** (December 2026): on a computer with a song open the band of the
+messages is the lower part of the transport card and pushes the page down, no longer covering
+the top of the card below (its tabs and buttons). **3.17.0** (December 2026): in the *Lyrics* card a click on a beat marks only
 the part clicked, its chord or its words' line (beside the words of a beat, those words
 selected), and the bar playing is no longer lit whole but shown in gold; the loop is shown
 there as *Tracks* shows it; ⌘V on a Mac (Chrome) no longer pastes the words twice. **3.16.0**
@@ -160,9 +162,16 @@ open, the keys of the player do nothing and the page under it stays still.
 **Messages** (a song opening, the progress of a detection, of a separation or of a
 download, a save, an error) open in a band under the bar at the top: with a song open,
 under the transport, on the phone as on a computer, so they stay in view wherever the page
-is scrolled. The band lies over the page, which does not move, and has a bar for the
-progress of the work it tells; it closes by itself when the work ends or after a few
-seconds, an error when its ✕ is tapped.
+is scrolled. The band has a bar for the progress of the work it tells; it closes by itself
+when the work ends or after a few seconds, an error when its ✕ is tapped. On the phone, and
+on a computer without a song open, it lies over the page, which does not move. On a
+computer with a song open (3.17.1) it is the lower part of the transport card, across the
+whole card down to its bottom edge (an error's colour filling it): the card grows and the
+page under it goes down while the band is open, then back up, also with the page scrolled
+and the transport held at the top, so that it covers nothing (before, it hung under the
+card over the page and covered the top of the card below, its tabs and buttons). There the
+browser's scroll anchoring is off (`overflow-anchor`), which kept the page in place under
+the transport as it grew: a tab's panel opening goes the same way.
 
 **Undo and Redo** (2.9.0), at the right end of the line of the song's name (in the
 transport on a computer, in the banner at the top on the phone), and on a computer Ctrl+Z

@@ -175,9 +175,10 @@ button.confirm { background: #3a2121; border-color: var(--danger); color: #ffd9d
 
 /* ----- the band of the messages ----- */
 /* It hangs under the bar at the top (app.js placeNotice(): the app bar, the
-   transport in it on the phone, or a computer's transport), over the page,
-   which does not move: it grows down when there is something to say (the
-   text, a bar for the progress, ✕ for an error) and goes back up after. */
+   transport in it on the phone), over the page, which does not move; in a
+   computer's transport, its lower part (3.17.1, below). It grows down when
+   there is something to say (the text, a bar for the progress, ✕ for an
+   error) and goes back up after. */
 .notice-band {
   position: absolute;
   top: 100%;
@@ -204,21 +205,33 @@ button.confirm { background: #3a2121; border-color: var(--danger); color: #ffd9d
 .notice-action { flex: none; }
 .notice-bar { height: 4px; margin-top: 8px; border-radius: 2px; background: #262e32; overflow: hidden; }
 .notice-fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-/* A computer's transport: the band is its lower part, the card grows. */
+/* A computer's transport: the band is its lower part, in it (3.17.1: no longer
+   hung under it over the page, where it covered the top of the card below, its
+   tabs and buttons): the card grows, and the page under it goes down while
+   there is something to say, then back up. Across the whole card (its sides'
+   padding taken back), down to its bottom edge (its bottom padding taken back
+   as the band opens), so that an error's colour fills its lower part. */
 [data-layout=computer] .transport > .notice-band {
-  left: -1px;
-  right: -1px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-top: 0;
-  border-radius: 0 0 14px 14px;
+  position: static;
+  margin: 0 -16px;
+  background: none;
+  border: 0;
+  border-radius: 0 0 13px 13px;
+  box-shadow: none;
+  transition: grid-template-rows .2s ease, margin-bottom .2s ease, visibility 0s linear .2s;
 }
-[data-layout=computer] .transport > .notice-band[data-kind=error] { background: #241718; border-color: #6b3a3a; }
-[data-layout=computer] .transport > .notice-band .notice-body { padding: 0 16px 10px; }
+[data-layout=computer] .transport > .notice-band.open { margin-bottom: -10px; transition: grid-template-rows .2s ease, margin-bottom .2s ease; }
+[data-layout=computer] .transport > .notice-band[data-kind=error] { background: #241718; }
+[data-layout=computer] .transport > .notice-band .notice-body { max-width: none; padding: 10px 16px; }
 [data-layout=computer] .transport > .notice-band .notice-body::before { content: ""; display: block; height: 1px; margin-bottom: 8px; background: #262e32; }
-[data-layout=computer] .transport:has(> .notice-band.open) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+[data-layout=computer] .transport > .notice-band[data-kind=error] .notice-body::before { background: #6b3a3a; }
+/* The page scrolled, the transport held at the top: the browser no longer
+   scrolls the page to keep what is under it in place as the transport grows
+   (scroll anchoring: the band, or a tab's panel, then covered that). */
+[data-layout=computer] body[data-view=player] { overflow-anchor: none; }
 @media (prefers-reduced-motion: reduce) {
-  .notice-band, .notice-band.open { transition: none; }
+  .notice-band, .notice-band.open,
+  [data-layout=computer] .transport > .notice-band, [data-layout=computer] .transport > .notice-band.open { transition: none; }
 }
 
 /* ----- cards ----- */

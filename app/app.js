@@ -297,7 +297,8 @@ function notice(text, kind = "", ms = 0, progress = null, action = null) {
 
 // The band of the messages hangs under the bar at the top: the app bar (on
 // the phone, with a song open, the transport is part of it), or on a
-// computer with a song open the transport, which stays in view under it.
+// computer with a song open the transport, which stays in view under it:
+// there its lower part, pushing the page down (3.17.1, app.css).
 function placeNotice() {
   const home = !phone && app.view === "player" ? $("transport") : document.querySelector(".appbar");
   const band = $("notice-band");
