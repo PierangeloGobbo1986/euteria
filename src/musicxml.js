@@ -42,14 +42,16 @@
 //   measure outside the count of the bars (implicit), as a band starting on
 //   the 2nd or the 4th beat has it;
 // - repeats (3.8.0, foldOptions(): inside a section, so that the chart reads
-//   straight through, and only where that saves a line): a block of 4 bars
-//   or more played 2 to 4 times from the start of a section, the same chords
-//   each time, written once between repeat signs ("x3", "x4" over its end),
-//   with first and second endings when only the end of the second time
-//   differs, the rest of the section (half a block at most) after it; the
-//   end of a section of 4 bars or more alike (a chord held), half of them
-//   played twice. Each section is written in the way that takes the fewest
-//   lines, as it is when that takes as many (chartXml()). 3.16.0: sections
+//   straight through, and only where that saves a line): 3.18.0, the cell of
+//   the section, the shortest run of bars (2 at least) it repeats from its
+//   start, the same chords each time, written once between repeat signs and
+//   the times it is played said over its end ("x3" up to "x12"; more, and the
+//   cell is twice as long), the bars left at the end after it (before 3.18.0
+//   a block of 4 bars or more, 2 to 4 times); first and second endings when
+//   only the end of the second time differs; the end of a section of 4 bars
+//   or more alike (a chord held), half of them played twice. Each section is
+//   written in the way that takes the fewest lines, as it is when that takes
+//   as many (chartXml()). 3.16.0: sections
 //   of one kind alike one after the other (Verse 1 and Verse 2: the same
 //   bars, chords on the same beats; two of them may differ in their last bar
 //   or two), 2 to 4 of them, written once between repeat signs as one
@@ -60,16 +62,17 @@
 //   last measure to a line of its own, stretched across the page); spread
 //   (Optimize): each section over the fewest lines of up to one more than the
 //   bars per line asked, 4 bars at least where they fit, as even as can be, a
-//   section shorter than 4 bars on the line before it; else the bars per line
-//   asked on each line.
+//   section shorter than 4 bars on the line before it (3.18.0: not with a
+//   section whose repeat fits on one line, which keeps it); else the bars per
+//   line asked on each line.
 // The measures are then numbered from 1 (the pickup 0).
 //
 // The words of the song (the lyrics, 3.8.0; the test page of lab/ before it),
 // when given: each word under the slash of the beat it starts on (the words of
 // one beat together). A repeat has the words of each time one line under the
-// other (1. and 2., as a songbook has the verses), or one line when they are
-// the same (a chorus). MuseScore spaces the notes for the words: the lines are
-// cut with their width (src/chartfit.js).
+// other (1. and 2., as a songbook has the verses; 3.18.0: only the times with
+// words), or one line when they are the same (a chorus). MuseScore spaces the
+// notes for the words: the lines are cut with their width (src/chartfit.js).
 
 import { fitLines, runLines, lineSpaces, headerSpaces } from "./chartfit.js";
 import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
@@ -271,15 +274,24 @@ const span = (lo, hi) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, k)
 // runs {at (the first bar, from 0), p (its bars), k (times played; 1: written
 // as it is), t (the bars of its endings, 0 none)}. Repeats only inside the
 // section, so that the chart reads straight through:
-// - a block of FOLD_LEAST bars or more played 2 to MAX_LINES times from the
-//   start of the section, the same chords each time (played twice, the end of
-//   the second time may differ, its last bar or two: first and second
-//   endings), the rest of the section after it, half a block at most (the
-//   smallest block that does);
+// - its cell (3.18.0): the shortest run of bars, CELL_LEAST at least, the
+//   section repeats from its start, the same chords on the same beats (the
+//   meter, the tempo) each time, written once and played as many times,
+//   MAX_TIMES at most (else a longer cell: twice as long, half the times);
+//   the bars left at the end, fewer than the cell, after it. A run of one
+//   bar alike (a chord held bar after bar) is no cell (the end of the
+//   section below). Before 3.18.0: a block of 4 bars or more, 2 to 4 times,
+//   the rest half a block at most (a song going round two bars was written
+//   in blocks of four, its last two bars outside, its lines cut 3 + 1);
+// - a cell played twice whose second time ends otherwise, in its last bar
+//   or two (FOLD_LEAST - 1 bars the same at least): first and second
+//   endings, the rest after them half the cell at most (as before 3.18.0);
 // - the end of the section, CLOSING_LEAST bars or more alike (a chord held):
-//   half of them written, played twice; after a block too.
+//   half of them written, played twice; after a cell too.
 // Never in a section without chords. chartXml() keeps a way only where it
 // saves a line.
+export const CELL_LEAST = 2;
+export const MAX_TIMES = 12;
 export const FOLD_LEAST = 4;
 export const CLOSING_LEAST = 4;
 function foldOptions(sigs, chorded) {
@@ -297,18 +309,17 @@ function foldOptions(sigs, chorded) {
     return [...before, { at: start, p: half, k: 2, t: 0 }];
   };
   let block = null;
-  for (let p = FOLD_LEAST; 2 * p <= L && !block; p++) {
-    for (let k = Math.min(MAX_LINES, Math.floor(L / p)); k >= 2 && !block; k--) {
-      const rest = L - k * p;
-      if (rest > p / 2) continue;
-      const alike = (q) => span(0, p - 1).every((d) => sigs[q * p + d] === sigs[d]);
-      if (span(1, k - 1).every(alike)) block = { p, k, t: 0, rest };
-      else if (k === 2) {
-        for (const t of [1, 2]) {
-          if (p - t >= FOLD_LEAST - 1 && span(0, p - t - 1).every((d) => sigs[p + d] === sigs[d])) {
-            block = { p, k: 2, t, rest };
-            break;
-          }
+  for (let p = CELL_LEAST; 2 * p <= L && !block; p++) {
+    if (span(1, p - 1).every((d) => sigs[d] === sigs[0])) continue; // one bar alike: a chord held
+    const k = Math.floor(L / p); // the rest, fewer bars than the cell
+    const rest = L - k * p;
+    const alike = (q) => span(0, p - 1).every((d) => sigs[q * p + d] === sigs[d]);
+    if (k <= MAX_TIMES && span(1, k - 1).every(alike)) block = { p, k, t: 0, rest };
+    else if (k === 2 && rest <= p / 2) {
+      for (const t of [1, 2]) {
+        if (p - t >= FOLD_LEAST - 1 && span(0, p - t - 1).every((d) => sigs[p + d] === sigs[d])) {
+          block = { p, k: 2, t, rest };
+          break;
         }
       }
     }
@@ -339,7 +350,7 @@ function foldOptions(sigs, chorded) {
 // (group), how many repeats each way of writing it has (foldOptions()).
 // Options: compact (trim and the pickup), repeats, ways (Map section -> the
 // way chosen; by default each section as it is).
-export const MAX_LINES = 4; // the times a block is played in a repeat, at most: the lines of words under it
+export const MAX_LINES = 4; // sections alike one after the other written once, at most (3.16.0; before 3.18.0 the times of any repeat)
 export function chartPlan(grid, { compact = false, repeats = false, ways: chosen = null, joins = null } = {}) {
   const n = grid.bars.length;
   const chords = [];
@@ -502,11 +513,14 @@ function joinTitle(titles) {
 
 // The words of the chart (3.8.0): for each measure of the plan, the <lyric>
 // elements of each slash written (notes[k][n], n from the measure's first
-// slash written), and their texts (words[k][n][line]). A measure played once has its words on line 1; a repeat has
-// those of each time on lines 1, 2… ("1.", "2." before its first word in
-// each), or on line 1 when it is sung the same each time (a chorus: each
-// section of a repeat on its own). The words of a beat past the slashes of
-// its measure (a bar shorter than its meter) go under its last slash.
+// slash written), and their texts (words[k][n][line]). A measure played once
+// has its words on line 1; a repeat has those of each time on lines 1, 2…
+// ("1.", "2." before its first word in each), or on line 1 when it is sung
+// the same each time (a chorus: each section of a repeat on its own). 3.18.0:
+// only the times with words take a line, each with its number (the first two
+// times played without words: "3." on line 1; MuseScore left their lines
+// empty under the staff). The words of a beat past the slashes of its
+// measure (a bar shorter than its meter) go under its last slash.
 function lyricsOf(plan, lyrics, grid) {
   const differ = new Set(); // fold:group (a section of a repeat) sung with other words
   for (const m of plan) {
@@ -516,6 +530,23 @@ function lyricsOf(plan, lyrics, grid) {
     if (bars.some((b) => sungKey(lyrics, b) !== key)) differ.add(`${m.fold}:${m.group}`);
   }
   const numbered = new Set(); // fold:group:line already numbered
+  // The times of each repeat sung with other words that have words (3.18.0).
+  const sungTimes = new Map(); // fold:group -> [the times, in order]
+  for (const m of plan) {
+    const key = `${m.fold}:${m.group}`;
+    if (m.fold == null || !differ.has(key)) continue;
+    const times = new Set(sungTimes.get(key) || []);
+    m.passes.forEach((bar, r) => {
+      const beats = bar == null ? null : lyrics.get(bar);
+      if (beats && [...beats.values()].some(Boolean)) times.add(r);
+    });
+    sungTimes.set(key, [...times].sort((a, b) => a - b));
+  }
+  // The line of the words of time r of a measure.
+  const lineOf = (m, r) => {
+    const times = sungTimes.get(`${m.fold}:${m.group}`);
+    return times ? Math.max(0, times.indexOf(r)) : r;
+  };
   const notes = [];
   const words = [];
   for (const m of plan) {
@@ -537,7 +568,8 @@ function lyricsOf(plan, lyrics, grid) {
           numbered.add(tag);
           t = `${r + 1}. ${t}`;
         }
-        texts[n][r] = texts[n][r] ? `${texts[n][r]} ${t}` : t;
+        const line = lineOf(m, r);
+        texts[n][line] = texts[n][line] ? `${texts[n][line]} ${t}` : t;
       }
     });
     words.push(texts);

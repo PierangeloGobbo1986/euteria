@@ -161,7 +161,8 @@ const MARGIN = 1; // spaces kept free on each line, for what the widths miss
 // measures where that can be (else 3, 2, 1), the fewest lines, the shortest
 // as long as can be, then as even as can be; a section shorter than least
 // ends the line before it when it fits there, or else is cut with the
-// section before it (the first, with the one after it). Not spread (as
+// section before it (the first, with the one after it); 3.18.0: neither
+// when one of them has a repeat on one line, which keeps it. Not spread (as
 // before 3.8.0): a new line at each named section and after cap measures,
 // or before a measure that does not fit.
 // widthOf(a, b): the width of the measures a..b of the plan as a line.
@@ -189,11 +190,16 @@ export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASUR
     sections.push([k, end]);
     k = end + 1;
   }
-  if (sections.length > 1 && sections[0][1] - sections[0][0] + 1 < least) sections.splice(0, 2, [sections[0][0], sections[1][1]]);
-  const runs = []; // the runs of measures cut into lines: { lo, hi, lines: [[first, last]] }
+  // 3.18.0: a section with a repeat that fits on a line (its cell between
+  // repeat signs, the bars after it) keeps that line to itself: no short
+  // section goes on it, nor it on another's. A longer one is cut into lines
+  // as before, and shares them as before.
+  const own = (lo, hi) => plan.slice(lo, hi + 1).some((m) => m.fold != null) && cutRun(lo, hi, cap, least, fits).length === 1;
+  if (sections.length > 1 && sections[0][1] - sections[0][0] + 1 < least && !own(...sections[0]) && !own(...sections[1])) sections.splice(0, 2, [sections[0][0], sections[1][1]]);
+  const runs = []; // the runs of measures cut into lines: { lo, hi, own, lines: [[first, last]] }
   for (const [lo, hi] of sections) {
     const before = runs[runs.length - 1];
-    if (hi - lo + 1 < least && before) {
+    if (hi - lo + 1 < least && before && !before.own && !own(lo, hi)) {
       const last = before.lines[before.lines.length - 1];
       if (hi - last[0] + 1 <= cap && fits(last[0], hi)) {
         last[1] = hi;
@@ -204,7 +210,7 @@ export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASUR
       }
       continue;
     }
-    runs.push({ lo, hi, lines: cutRun(lo, hi, cap, least, fits) });
+    runs.push({ lo, hi, own: own(lo, hi), lines: cutRun(lo, hi, cap, least, fits) });
   }
   const breaks = new Set();
   for (const run of runs) for (const [a] of run.lines) if (a > firstFull) breaks.add(a);
