@@ -55,7 +55,10 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.18.0** (December 2026): in the chart for MuseScore, with *Repeats*, each
+text sung again. **3.18.1** (December 2026): the details in *File export and sharing* are
+saved as they are and open so: the title as typed (the song's name too, typed in place of
+another title), a field emptied stays empty; the tags of the audio file fill them only until
+the song is first saved. **3.18.0** (December 2026): in the chart for MuseScore, with *Repeats*, each
 section is written by its cell, the shortest run of bars (2 at least) it repeats from its start
 (a song going round two bars: the two bars, *x7*, the words of each time one under the other),
 up to 12 times; a section whose repeat fits on one line keeps that line; the times played
@@ -319,7 +322,12 @@ the iTunes atoms of MP4 and M4A (wherever the file has them, at its end too), th
 comments of FLAC, Ogg Vorbis and Opus, the INFO list of WAV and the NAME and AUTH chunks of
 AIFF; only the tags are read, the audio between them skipped. A project reads the tags of
 its Original Track's file. What the tags give is the song's own, not a change to save; it
-goes into the project at the next *Save*.
+goes into the project at the next *Save*. Only until the details are first saved (3.18.1): a
+project saved with them opens with them as they were saved, the empty ones empty, nothing
+filled in from the tags, the composer and the performer not paired. Before, the tags filled
+again at each opening a field saved empty, and the song's name typed as the title (saved as
+none of its own) gave way to the title of the tags; now the song's name typed in place of
+another title is kept as typed, and where the field shows it already it stays none of its own.
 
 **The analysis on its own** (3.1.0; imported onto the song's own bars since 3.2.0). From
 3.1 to 3.5, *Share analysis…*, in the group *Project* of the same tab, made a small file
@@ -1424,18 +1432,20 @@ travel as files (for example over WhatsApp).
   Web, maps a track's key to the name given to it (one line, up to 40 characters); a
   track not listed shows its own name.
 - **The details of the chord chart** (2.16): `music.chart_credits`, written by EUTERIA Web,
-  holds those given of `title` (only when it is not the project's name), `subtitle` (no
+  holds those given of `title` (one of its own; 3.18.1: the project's name too when typed in
+  place of another title), `subtitle` (no
   longer shown since 3.5.0, kept), `composer`, `arranger`, `lyricist`, `copyright` (no
   longer shown since 3.7.0, kept), (3.5.0) `transcriber` (one line each, up to 120
   characters) and (3.7.0) `instructions`, the Directions (up to 60); without it the chart is
-  titled with the project's name.
+  titled with the project's name. 3.18.1: always written by a save, `{}` when none is given,
+  so that the details open as they were saved, nothing filled in from the tags.
 - **Bars fixed by hand** (3.5.0): `music.bar_fixes`, written only when there are some,
   lists the bar lines added (`bar_line: true`) or taken away (`false`) by hand at a
   `time` (seconds), over the bars the tempo, the meter and the parts make; `bars` holds
   them already, so a reader that knows nothing of them has the same bars.
 - **The recording** (3.0): `music.recording`, written by EUTERIA Web, holds those given of
-  `performer`, `album` and `year` (one line each); without it, the tags of the Original
-  Track's file give them, if it has any.
+  `performer`, `album` and `year` (one line each); without it nor `music.chart_credits` (the
+  details never saved, 3.18.1), the tags of the Original Track's file give them, if it has any.
 
 **The community** (3.3.0, `src/community.js`, `app/community-flow.js`). *Search the
 community…*, in the group *Import* of *Song analysis*, and *Publish to the community…*, in the

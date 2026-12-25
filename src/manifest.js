@@ -142,8 +142,10 @@ export function withBaseTracks(manifest, files, present) {
 
 // The details of the song (src/musicxml.js): those of the chord chart (2.16)
 // in music.chart_credits, those of the recording (3.0: performer, album,
-// year) in music.recording; those given (the title only when it is not the
-// song's name). A state without them leaves the fields as they are.
+// year) in music.recording; those given (the title as typed: app.js
+// setCredit()). 3.18.1: music.chart_credits always written, {} when none is
+// given, so that the details open again as they were saved (hasDetails()),
+// the empty ones empty. A state without them leaves the fields as they are.
 function withCredits(music, credits) {
   if (credits === undefined) return music;
   for (const [name, fields] of [
@@ -152,7 +154,7 @@ function withCredits(music, credits) {
   ]) {
     const given = {};
     for (const k of fields) if (credits && credits[k]) given[k] = credits[k];
-    if (Object.keys(given).length) music[name] = given;
+    if (Object.keys(given).length || name === "chart_credits") music[name] = given;
     else delete music[name];
   }
   return music;
@@ -163,6 +165,14 @@ export function readDetails(manifest) {
   const music = (manifest && manifest.music) || {};
   const part = (v) => (v && typeof v === "object" ? v : {});
   return readCredits({ ...part(music.chart_credits), ...part(music.recording) });
+}
+
+// Whether the details of the song were saved in a manifest (3.18.1): then
+// they open as they are, nothing filled in from the tags of its audio file.
+export function hasDetails(manifest) {
+  const music = (manifest && manifest.music) || {};
+  const saved = (v) => !!v && typeof v === "object";
+  return saved(music.chart_credits) || saved(music.recording);
 }
 
 // The lyrics of the song (3.9.0, src/lyrics.js) in music.lyrics; a state

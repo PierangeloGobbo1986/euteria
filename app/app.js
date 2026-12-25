@@ -15,7 +15,7 @@ import { tuningHz, wrapCents } from "../src/tuning.js";
 import { Library, inspectFile, storageEstimate, requestPersistence, isPersisted, AUDIO_EXTENSIONS } from "../src/library.js";
 import { openZip } from "../src/zip.js";
 import { manifestPatch, buildProject, zipLayout, composeEdited, composeProject, crc32Blob } from "../src/zipwrite.js";
-import { savedManifest, newProjectManifest, emptyProjectManifest, newProjectId, manifestBytes, withBaseTracks, readDetails } from "../src/manifest.js";
+import { savedManifest, newProjectManifest, emptyProjectManifest, newProjectId, manifestBytes, withBaseTracks, readDetails, hasDetails } from "../src/manifest.js";
 import { recentSupported, listRecent, addRecent, removeRecent, recentFile, recentId, recentWritable, recentTrouble, within, dropOldRecent } from "../src/recent.js";
 import { settingsKey, practiceFromManifest, loadSettings, saveSettings, forgetSettings } from "../src/settings.js";
 import { TRACK_TITLES, STEM_NAMES, sliderToGain, gainToSlider, isTake, trackNameOf, TRACK_NAME_MAX } from "../src/project.js";
@@ -888,10 +888,11 @@ async function openSong(file, origin) {
     player.apply(saved || practiceFromManifest(song.manifest));
     app.keySeen = player.semitones; // the song's key, not a move (3.14.0)
     app.tuning = { state: "idle" }; // measured again (renderTuning())
-    // The details of the song (3.0: those of the recording too) and, in the
-    // fields still empty, what its audio file says of it: the song's own, not
-    // a change.
-    app.credits = withTags(readDetails(song.manifest), song);
+    // The details of the song (3.0: those of the recording too) as they were
+    // saved (3.18.1: just so, the empty ones empty); a song whose details were
+    // never saved takes, in the fields still empty, what its audio file says
+    // of it: the song's own, not a change.
+    app.credits = hasDetails(song.manifest) ? readDetails(song.manifest) : withTags(readDetails(song.manifest), song);
     app.lyrics = readLyrics(song.manifest);
     clipsAreSaved();
     // The details typed since the song was last saved (kept before 3.0:
@@ -3084,7 +3085,10 @@ async function shareSelected() {
 // it is. Each change is one step to undo and a change to
 // save, kept in this browser until it is saved in the project
 // (music.chart_credits, music.recording). The tags of the audio file
-// (src/tags.js) fill those still empty as the song opens (withTags()).
+// (src/tags.js) fill those still empty as the song opens (withTags()), until
+// the details are first saved; then they open as they were saved (3.18.1).
+// The title is kept as typed, the song's name too when typed in place of
+// another (3.18.1; before, none of its own: the tags gave theirs back).
 
 const CHART_KEY = "euteria-chart-lines";
 const CHART_LINES = [1, 12];
@@ -3319,7 +3323,7 @@ function wireChart() {
 // src/tags.js) in the fields still empty: the performer, the album, the year,
 // the composer (3.6.0), and the title when the song's name (its file's) says
 // it otherwise; the composer or the performer still missing, the other
-// (paired()).
+// (paired()). Only for a song whose details were never saved (3.18.1).
 function withTags(details, song) {
   const t = song.tags;
   if (!t) return details;
@@ -3345,7 +3349,9 @@ function shownCredit(k) {
 function setCredit(k, value, { pair = true } = {}) {
   if (!player.song) return;
   let v = creditOf(value, k);
-  if (k === "title" && v === player.song.title) v = null; // the song's name: none of its own
+  // The song's name where the field shows it already: still none of its own;
+  // typed in place of another title, kept as typed (3.18.1).
+  if (k === "title" && v === player.song.title && !app.credits.title) v = null;
   if ((app.credits[k] || null) !== v) {
     app.credits = pair ? paired({ ...app.credits, [k]: v }, k) : { ...app.credits, [k]: v };
     rememberSettings();
