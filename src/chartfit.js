@@ -166,9 +166,10 @@ const MARGIN = 1; // spaces kept free on each line, for what the widths miss
 // section that opens with the repeat of its cell has the repeat on lines of
 // its own, one bar after it at the end of its last line, more bars on the
 // next (cutCell()); before it, an intro of one bar goes in front of its first
-// line where it fits there, an intro of more bars on a line of its own. Not
-// spread (as before 3.8.0): a new line at each named section and after cap
-// measures, or before a measure that does not fit.
+// line where it fits there, an intro of more bars on a line of its own.
+// 3.19.1: sections with the same music go to a new line at the same points.
+// Not spread (as before 3.8.0): a new line at each named section and after
+// cap measures, or before a measure that does not fit.
 // widthOf(a, b): the width of the measures a..b of the plan as a line.
 // Returns the plan indices that start a line (not the first).
 export const LEAST_MEASURES = 4;
@@ -226,7 +227,33 @@ export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASUR
     }
     runs.push({ lo, hi, own: own(lo, hi), lines: cutCell(plan, lo, hi, cap, least, fits) });
   }
-  if (intro) runs[0].lines[0][0] = intro[0];
+  // 3.19.1: sections with the same music (the same bars, measure by measure:
+  // chords, meter, tempo; plan[k].sig) go to a new line at the same points,
+  // the cut that fits all of them: a verse with one verse of words under it
+  // as the verses before it with two, written once. The section after a
+  // pickup, which has it on its first line, is left to itself.
+  const single = (r) => sections.some(([a, b]) => a === r.lo && b === r.hi);
+  const music = (r) => plan.slice(r.lo, r.hi + 1).map((m) => m.sig).join("|");
+  const alike = new Map();
+  for (const r of runs) {
+    if (!single(r) || r.hi === r.lo || (firstFull > 0 && r.lo === firstFull)) continue;
+    const k = music(r);
+    if (!alike.has(k)) alike.set(k, []);
+    alike.get(k).push(r);
+  }
+  for (const group of alike.values()) {
+    if (group.length < 2) continue;
+    const [g] = group;
+    const at = (r, a) => r.lo + a - g.lo;
+    const all = (a, b) => group.every((r) => fits(at(r, a), at(r, b)));
+    const lines = cutCell(plan, g.lo, g.hi, cap, least, all);
+    for (const r of group) r.lines = lines.map(([a, b]) => [at(r, a), at(r, b)]);
+  }
+  if (intro) {
+    const first = runs[0].lines[0];
+    if (first[1] - intro[0] + 1 <= cap + 1 && fits(intro[0], first[1])) first[0] = intro[0];
+    else runs.unshift({ lo: intro[0], hi: intro[1], own: false, lines: [[intro[0], intro[1]]] });
+  }
   const breaks = new Set();
   for (const run of runs) for (const [a] of run.lines) if (a > firstFull) breaks.add(a);
   return breaks;

@@ -69,7 +69,9 @@
 //   repeat of a cell on lines of its own, one bar left after it at the end of
 //   its last line, more on the next; an intro of one bar in front of the
 //   first line when that opens with a repeat, of more bars on a line of its
-//   own; else the bars per line asked on each line.
+//   own; 3.19.1: sections with the same music (the same bars) go to a new
+//   line at the same points, the cut that fits all of them; else the bars
+//   per line asked on each line.
 // The measures are then numbered from 1 (the pickup 0).
 //
 // The words of the song (the lyrics, 3.8.0; the test page of lab/ before it),
@@ -451,7 +453,9 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
   let folds = 0;
   const put = (i, block, more = {}) => {
     const b = blocks[block];
-    plan.push({ i, from: 0, group: block, sectionStart: i === b.lo && b.name !== "", passes: [i], fold: null, ...more });
+    // sig: what the bar writes (3.19.1: sections with the same music take
+    // the same lines, src/chartfit.js).
+    plan.push({ i, from: 0, group: block, sectionStart: i === b.lo && b.name !== "", passes: [i], fold: null, sig: sig(i), ...more });
   };
   blocks.forEach((b, q) => {
     if (b.absorbed) return; // written with the section before it (3.16.0)
