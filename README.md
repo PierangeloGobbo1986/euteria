@@ -55,7 +55,11 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.18.1** (December 2026): the details in *File export and sharing* are
+text sung again. **3.19.0** (December 2026): in the chart for MuseScore, with *Repeats*, the cell of a
+section is 4 bars at least (an interlude going round two bars: four bars, *x2*), or 2 where the
+repeat of the 4 with the words under it does not fit on a line; the repeat has lines of its
+own, one bar left after it ends its line, more bars go on the next; an intro of one bar goes in
+front of the cell, of two bars or more on a line of its own. **3.18.1** (December 2026): the details in *File export and sharing* are
 saved as they are and open so: the title as typed (the song's name too, typed in place of
 another title), a field emptied stays empty; the tags of the audio file fill them only until
 the song is first saved. **3.18.0** (December 2026): in the chart for MuseScore, with *Repeats*, each
@@ -388,16 +392,19 @@ numbered from 1.
 
 *Repeats* (on until turned off, beside *Bars per line*, kept in the browser; 3.8.0,
 `foldOptions()`): inside a section, so that the chart reads straight through, and only where
-they save a line. The cell of a section (3.18.0): the shortest run of bars, 2 at least
-(`CELL_LEAST`), the section repeats from its start, the same chords on the same beats each
+they save a line. The cell of a section (3.18.0): the shortest run of bars, 4 at least
+(`CELL_LEAST`; 3.19.0, 2 in 3.18.0), the section repeats from its start, the same chords on the same beats each
 time (and the same meter and tempo), is written once between repeat signs, how many times it
 is played over its end (`times`: *x3* up to *x12*, `MAX_TIMES`; when the shortest would be
 played more often, a longer one, twice as long and played half as many times, as 2 bars x16
 become 4 bars x8); the bars left at the end of the section, fewer than the cell, are written
 after the repeat. A run of one bar alike (a chord held bar after bar) is no cell. So a song
-going round two bars (*Stronger Than Me*: Gm A7b13, Dm7) is written as its two bars, *x7*,
-on one line, the words of each time one under the other; a cell of four bars stays four
-where the chords repeat every four bars and not every two. Before 3.18.0 a block of 4 bars
+going round two bars (*Stronger Than Me*: Gm A7b13, Dm7) is written by four (3.19.0: Gm A7b13,
+Dm7, Gm A7b13, Dm7, *x3*), the two bars left after it on the next line; the cell of two
+(`SMALL_CELL`; 3.18.0, the only one) only where the repeat of the four, the words under it (a
+line a time sung), is wider than a line: there the verses of that song, three or four verses of
+words under them, stay two bars, *x7*, on one line, the words of each time one under the
+other. A cell of more than four bars (five, eight) where the chords repeat so. Before 3.18.0 a block of 4 bars
 or more, 2 to 4 times, the rest half a block at most: that song was written in blocks of
 four, its last two bars after the repeat, and with the words of four verses under them the
 four bars were wider than a line and cut 3 + 1. Played twice, a cell of 4 bars or more has
@@ -432,7 +439,14 @@ section before it (the first section, with the one after it); the pickup on the 
 A section whose repeat fits on one line (3.18.0: its cell between repeat signs and the bars
 after it) keeps that line to itself, with room for the words under it: no short section goes
 on it, nor it on another's (an intro of two bars before it on a line of its own); a longer
-one is cut and shares its lines as before.
+one is cut and shares its lines as before. 3.19.0 (`cutCell()`): the repeat of a cell at the
+start of a section has lines of its own; one bar after it ends its last line where it fits
+(the line two measures more than *Bars per line* at most), two bars or more go on the next
+line (a verse going round four bars with two bars after it: the two on a line of their own,
+also where they would have fitted after the repeat); an intro of one bar before a section
+that opens with a repeat goes in front of its first line where it fits, an intro of two bars
+or more has a line of its own, and is not cut with the repeat (before, an intro of two bars
+before *Verse 1-2* shared its line, the verse then cut in lines of five).
 Without *Optimize*, *Bars per line* measures a line and a new line at each section, as before.
 
 The lines (3.8.0, `src/chartfit.js`): MuseScore starts a new line by itself when a line is

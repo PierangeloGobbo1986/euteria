@@ -43,11 +43,13 @@
 //   the 2nd or the 4th beat has it;
 // - repeats (3.8.0, foldOptions(): inside a section, so that the chart reads
 //   straight through, and only where that saves a line): 3.18.0, the cell of
-//   the section, the shortest run of bars (2 at least) it repeats from its
-//   start, the same chords each time, written once between repeat signs and
-//   the times it is played said over its end ("x3" up to "x12"; more, and the
-//   cell is twice as long), the bars left at the end after it (before 3.18.0
-//   a block of 4 bars or more, 2 to 4 times); first and second endings when
+//   the section, the shortest run of bars it repeats from its start (3.19.0:
+//   4 at least, or 2 or 3 where the repeat of the 4 does not fit on a line
+//   with the words under it; 3.18.0: 2 at least), the same chords each time,
+//   written once between repeat signs and the times it is played said over
+//   its end ("x3" up to "x12"; more, and the cell is twice as long), the bars
+//   left at the end after it (before 3.18.0 a block of 4 bars or more, 2 to 4
+//   times); first and second endings when
 //   only the end of the second time differs; the end of a section of 4 bars
 //   or more alike (a chord held), half of them played twice. Each section is
 //   written in the way that takes the fewest lines, as it is when that takes
@@ -63,8 +65,11 @@
 //   (Optimize): each section over the fewest lines of up to one more than the
 //   bars per line asked, 4 bars at least where they fit, as even as can be, a
 //   section shorter than 4 bars on the line before it (3.18.0: not with a
-//   section whose repeat fits on one line, which keeps it); else the bars per
-//   line asked on each line.
+//   section whose repeat fits on one line, which keeps it); 3.19.0: the
+//   repeat of a cell on lines of its own, one bar left after it at the end of
+//   its last line, more on the next; an intro of one bar in front of the
+//   first line when that opens with a repeat, of more bars on a line of its
+//   own; else the bars per line asked on each line.
 // The measures are then numbered from 1 (the pickup 0).
 //
 // The words of the song (the lyrics, 3.8.0; the test page of lab/ before it),
@@ -74,7 +79,7 @@
 // words), or one line when they are the same (a chorus). MuseScore spaces the
 // notes for the words: the lines are cut with their width (src/chartfit.js).
 
-import { fitLines, runLines, lineSpaces, headerSpaces } from "./chartfit.js";
+import { fitLines, runLines, fitsLine, lineSpaces, headerSpaces } from "./chartfit.js";
 import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
 import { readSuffix, spellParts, spellSuffix, xmlParts } from "./chordspell.js";
@@ -274,8 +279,8 @@ const span = (lo, hi) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, k)
 // runs {at (the first bar, from 0), p (its bars), k (times played; 1: written
 // as it is), t (the bars of its endings, 0 none)}. Repeats only inside the
 // section, so that the chart reads straight through:
-// - its cell (3.18.0): the shortest run of bars, CELL_LEAST at least, the
-//   section repeats from its start, the same chords on the same beats (the
+// - its cell (3.18.0): the shortest run of bars, CELL_LEAST at least (3.19.0:
+//   4; 3.18.0: 2), the section repeats from its start, the same chords on the same beats (the
 //   meter, the tempo) each time, written once and played as many times,
 //   MAX_TIMES at most (else a longer cell: twice as long, half the times);
 //   the bars left at the end, fewer than the cell, after it. A run of one
@@ -287,10 +292,15 @@ const span = (lo, hi) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, k)
 //   or two (FOLD_LEAST - 1 bars the same at least): first and second
 //   endings, the rest after them half the cell at most (as before 3.18.0);
 // - the end of the section, CLOSING_LEAST bars or more alike (a chord held):
-//   half of them written, played twice; after a cell too.
+//   half of them written, played twice; after a cell too;
+// - 3.19.0: in a section with a cell of CELL_LEAST bars, the cell of
+//   SMALL_CELL bars or more too (2 or 3), marked small: chartXml() takes it
+//   only where the repeat of the other, the words under it, does not fit on
+//   a line (a verse going round two bars, four verses of words under it).
 // Never in a section without chords. chartXml() keeps a way only where it
 // saves a line.
-export const CELL_LEAST = 2;
+export const CELL_LEAST = 4; // 3.19.0 (3.18.0: 2)
+export const SMALL_CELL = 2;
 export const MAX_TIMES = 12;
 export const FOLD_LEAST = 4;
 export const CLOSING_LEAST = 4;
@@ -308,24 +318,32 @@ function foldOptions(sigs, chorded) {
     const before = start > from ? [{ at: from, p: start - from, k: 1, t: 0 }] : [];
     return [...before, { at: start, p: half, k: 2, t: 0 }];
   };
-  let block = null;
-  for (let p = CELL_LEAST; 2 * p <= L && !block; p++) {
-    if (span(1, p - 1).every((d) => sigs[d] === sigs[0])) continue; // one bar alike: a chord held
-    const k = Math.floor(L / p); // the rest, fewer bars than the cell
-    const rest = L - k * p;
-    const alike = (q) => span(0, p - 1).every((d) => sigs[q * p + d] === sigs[d]);
-    if (k <= MAX_TIMES && span(1, k - 1).every(alike)) block = { p, k, t: 0, rest };
-    else if (k === 2 && rest <= p / 2) {
-      for (const t of [1, 2]) {
-        if (p - t >= FOLD_LEAST - 1 && span(0, p - t - 1).every((d) => sigs[p + d] === sigs[d])) {
-          block = { p, k: 2, t, rest };
-          break;
+  // The cell of the section: the shortest run of `least` bars or more it
+  // repeats from its start; null if none.
+  const cellOf = (least) => {
+    let block = null;
+    for (let p = least; 2 * p <= L && !block; p++) {
+      if (span(1, p - 1).every((d) => sigs[d] === sigs[0])) continue; // one bar alike: a chord held
+      const k = Math.floor(L / p); // the rest, fewer bars than the cell
+      const rest = L - k * p;
+      const alike = (q) => span(0, p - 1).every((d) => sigs[q * p + d] === sigs[d]);
+      if (k <= MAX_TIMES && span(1, k - 1).every(alike)) block = { p, k, t: 0, rest };
+      else if (k === 2 && rest <= p / 2) {
+        for (const t of [1, 2]) {
+          if (p - t >= FOLD_LEAST - 1 && span(0, p - t - 1).every((d) => sigs[p + d] === sigs[d])) {
+            block = { p, k: 2, t, rest };
+            break;
+          }
         }
       }
     }
-  }
-  if (block) {
-    const run = { at: 0, p: block.p, k: block.k, t: block.t };
+    return block;
+  };
+  const big = cellOf(CELL_LEAST);
+  const small = big ? cellOf(SMALL_CELL) : null;
+  for (const block of [big, small && small.p < CELL_LEAST ? small : null]) {
+    if (!block) continue;
+    const run = { at: 0, p: block.p, k: block.k, t: block.t, ...(block === big ? {} : { small: true }) };
     const after = block.k * block.p;
     if (!block.rest) ways.push([run]);
     else {
@@ -464,6 +482,8 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
     }
   });
   plan.ways = ways.map((list, q) => (blocks[q].join || blocks[q].absorbed ? [] : list.map((runs) => runs.filter((r) => r.k >= 2).length)));
+  // The ways with a small cell (3.19.0, foldOptions()).
+  plan.small = ways.map((list, q) => (blocks[q].join || blocks[q].absorbed ? [] : list.map((runs) => runs.some((r) => r.small))));
   plan.joinable = joinable;
   return plan;
 }
@@ -712,8 +732,21 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     plan.ways.forEach((reps, q) => {
       if (reps.length < 2) return;
       let best = null;
+      // 3.19.0: a way with a small cell only where the repeat of the cell of
+      // CELL_LEAST bars or more does not fit on one line (cap measures at
+      // most, as wide as a line), the words under it.
+      const plans = reps.map((r, c) => (c ? chartPlan(grid, { compact, repeats, ways: new Map([[q, c]]) }) : plan));
+      const oneLine = (p) => {
+        const at = p.findIndex((m) => m.group === q);
+        if (at < 0 || !p[at].repeatStart) return false;
+        let end = at;
+        while (end + 1 < p.length && p[end + 1].group === q && p[end + 1].fold === p[at].fold) end++;
+        return end - at + 1 <= cap && fitsLine(p, widthOf(p, write(p).widths), at, end);
+      };
+      const bigFits = reps.some((r, c) => r && !plan.small[q][c] && oneLine(plans[c]));
       reps.forEach((r, c) => {
-        const p = c ? chartPlan(grid, { compact, repeats, ways: new Map([[q, c]]) }) : plan;
+        if (plan.small[q][c] && bigFits) return;
+        const p = plans[c];
         const count = linesOf(p, write(p).widths, q);
         if (!best || count < best.count || (count === best.count && r < best.r)) best = { c, count, r };
       });

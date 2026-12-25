@@ -162,15 +162,19 @@ const MARGIN = 1; // spaces kept free on each line, for what the widths miss
 // as long as can be, then as even as can be; a section shorter than least
 // ends the line before it when it fits there, or else is cut with the
 // section before it (the first, with the one after it); 3.18.0: neither
-// when one of them has a repeat on one line, which keeps it. Not spread (as
-// before 3.8.0): a new line at each named section and after cap measures,
-// or before a measure that does not fit.
+// when one of them has a repeat on one line, which keeps it. 3.19.0: a
+// section that opens with the repeat of its cell has the repeat on lines of
+// its own, one bar after it at the end of its last line, more bars on the
+// next (cutCell()); before it, an intro of one bar goes in front of its first
+// line where it fits there, an intro of more bars on a line of its own. Not
+// spread (as before 3.8.0): a new line at each named section and after cap
+// measures, or before a measure that does not fit.
 // widthOf(a, b): the width of the measures a..b of the plan as a line.
 // Returns the plan indices that start a line (not the first).
 export const LEAST_MEASURES = 4;
 export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASURES } = {}) {
   const firstFull = plan.length && plan[0].pickup ? 1 : 0;
-  const fits = (a, b) => widthOf(a === firstFull ? 0 : a, b) <= LINE_SPACES - MARGIN;
+  const fits = (a, b) => fitsLine(plan, widthOf, a, b);
   if (!even) {
     const breaks = new Set();
     let start = firstFull;
@@ -194,8 +198,18 @@ export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASUR
   // repeat signs, the bars after it) keeps that line to itself: no short
   // section goes on it, nor it on another's. A longer one is cut into lines
   // as before, and shares them as before.
-  const own = (lo, hi) => plan.slice(lo, hi + 1).some((m) => m.fold != null) && cutRun(lo, hi, cap, least, fits).length === 1;
-  if (sections.length > 1 && sections[0][1] - sections[0][0] + 1 < least && !own(...sections[0]) && !own(...sections[1])) sections.splice(0, 2, [sections[0][0], sections[1][1]]);
+  const own = (lo, hi) => plan.slice(lo, hi + 1).some((m) => m.fold != null) && cutCell(plan, lo, hi, cap, least, fits).length === 1;
+  // 3.19.0: an intro of one bar goes in front of the first line of the
+  // section after it, when that opens with a repeat and the bar fits there
+  // (the line one measure more than cap at most); an intro of more bars is
+  // not cut with a repeat (below): it has a line of its own.
+  let intro = null;
+  if (sections.length > 1 && sections[0][1] === sections[0][0] && plan[sections[1][0]].repeatStart) {
+    const [a] = sections[0];
+    const first = cutCell(plan, sections[1][0], sections[1][1], cap, least, fits)[0];
+    if (first[1] - a + 1 <= cap + 1 && fits(a, first[1])) intro = sections.shift();
+  }
+  if (sections.length > 1 && sections[0][1] - sections[0][0] + 1 < least && !own(...sections[0]) && !own(...sections[1]) && !plan[sections[1][0]].repeatStart) sections.splice(0, 2, [sections[0][0], sections[1][1]]);
   const runs = []; // the runs of measures cut into lines: { lo, hi, own, lines: [[first, last]] }
   for (const [lo, hi] of sections) {
     const before = runs[runs.length - 1];
@@ -206,12 +220,13 @@ export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASUR
         before.hi = hi;
       } else {
         before.hi = hi;
-        before.lines = cutRun(before.lo, hi, cap, least, fits);
+        before.lines = cutCell(plan, before.lo, hi, cap, least, fits);
       }
       continue;
     }
-    runs.push({ lo, hi, own: own(lo, hi), lines: cutRun(lo, hi, cap, least, fits) });
+    runs.push({ lo, hi, own: own(lo, hi), lines: cutCell(plan, lo, hi, cap, least, fits) });
   }
+  if (intro) runs[0].lines[0][0] = intro[0];
   const breaks = new Set();
   for (const run of runs) for (const [a] of run.lines) if (a > firstFull) breaks.add(a);
   return breaks;
@@ -220,9 +235,31 @@ export function fitLines(plan, cap, widthOf, { even = true, least = LEAST_MEASUR
 // How many lines the measures lo..hi of a plan take, cut as fitLines() cuts
 // a section.
 export function runLines(plan, lo, hi, cap, widthOf, { even = true, least = LEAST_MEASURES } = {}) {
+  const fits = (a, b) => fitsLine(plan, widthOf, a, b);
+  return (even ? cutCell(plan, lo, hi, cap, Math.max(1, Math.min(least, cap)), fits) : fillRun(lo, hi, cap, fits)).length;
+}
+
+// Whether the measures a..b of a plan fit on one line, no wider than
+// MuseScore's (the first full measure with the pickup before it; 3.19.0).
+export function fitsLine(plan, widthOf, a, b) {
   const firstFull = plan.length && plan[0].pickup ? 1 : 0;
-  const fits = (a, b) => widthOf(a === firstFull ? 0 : a, b) <= LINE_SPACES - MARGIN;
-  return (even ? cutRun(lo, hi, cap, Math.max(1, Math.min(least, cap)), fits) : fillRun(lo, hi, cap, fits)).length;
+  return widthOf(a === firstFull ? 0 : a, b) <= LINE_SPACES - MARGIN;
+}
+
+// A run that opens with the repeat of a cell (3.19.0): the repeat (its
+// endings too) on lines of its own; after it, one bar at the end of its last
+// line where it fits (the line one measure more than cap at most), more bars
+// on lines of their own. Any other run as cutRun() cuts it.
+function cutCell(plan, lo, hi, cap, least, fits) {
+  if (!plan[lo].repeatStart) return cutRun(lo, hi, cap, least, fits);
+  let end = lo;
+  while (end < hi && plan[end + 1].fold === plan[lo].fold) end++;
+  if (end >= hi) return cutRun(lo, hi, cap, least, fits);
+  const lines = cutRun(lo, end, cap, least, fits);
+  const last = lines[lines.length - 1];
+  if (hi === end + 1 && hi - last[0] + 1 <= cap + 1 && fits(last[0], hi)) last[1] = hi;
+  else lines.push(...cutRun(end + 1, hi, cap, least, fits));
+  return lines;
 }
 
 // The measures lo..hi as lines of cap measures, each cut where it fits.
