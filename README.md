@@ -55,7 +55,9 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.19.1** (December 2026): in the chart for MuseScore, with *Optimize*, sections
+text sung again. **3.19.2** (December 2026): in the chart for MuseScore, a thin double bar line at
+the end of each section also when the next opens with a repeat (at the end of the line before
+it), none after the pickup. **3.19.1** (December 2026): in the chart for MuseScore, with *Optimize*, sections
 with the same bars go to a new line at the same points (a verse with one verse of words under it
 as the verses before it with two, written once). **3.19.0** (December 2026): in the chart for MuseScore, with *Repeats*, the cell of a
 section is 4 bars at least (an interlude going round two bars: four bars, *x2*), or 2 where the
@@ -455,6 +457,14 @@ of them: *Verse 3* of *Will You Still Love Me Tomorrow*, one verse of words unde
 lines of four as *Verse 1-2* above it, two verses of words under each bar (before, with *Bars
 per line* at 5, in three lines, 6 + 5 + 5). The section right after a pickup, which has it on
 its first line, is cut by itself.
+
+The bar lines: a thin double bar line at the end of each section, before the next (3.19.2:
+also before one that opens with a repeat, at the end of the line before it, the repeat sign at
+the start of the next line, as in pop and jazz charts, where it marks a new section; in the
+middle of a line, an intro of one bar in front of the repeat, the repeat sign alone: the two
+cannot stand at one point); none at the end of a repeat, whose sign (thin and thick, with the
+dots) closes the section, nor after the pickup, which is no section (before 3.19.2 it had one);
+the final bar line, thin and thick, at the end of the song.
 Without *Optimize*, *Bars per line* measures a line and a new line at each section, as before.
 
 The lines (3.8.0, `src/chartfit.js`): MuseScore starts a new line by itself when a line is

@@ -703,9 +703,12 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
         });
         x += slash(dur, hold, key.fifths < 0, lyr);
       }
-      // The bar line at its end: a repeat, an ending, a double bar line before
-      // a section (none before a repeat), the final one at the end.
-      const style = k === plan.length - 1 ? "light-heavy" : m.repeatEnd ? "light-heavy" : next && next.sectionStart && !next.repeatStart ? "light-light" : "";
+      // The bar line at its end: a repeat, an ending, a double bar line at the
+      // end of a section, before the next (3.19.2: also before one that opens
+      // with a repeat, at the end of the line before it; none at the end of a
+      // repeat, its sign closes the section, nor after the pickup, which is
+      // no section), the final one at the end.
+      const style = k === plan.length - 1 ? "light-heavy" : m.repeatEnd ? "light-heavy" : next && next.sectionStart && !m.pickup ? "light-light" : "";
       const stop = m.ending && m.ending.stop ? `<ending number="${m.ending.n}" type="${m.ending.stop}"/>` : "";
       const back = m.repeatEnd ? `<repeat direction="backward"${m.repeatEnd > 2 ? ` times="${m.repeatEnd}"` : ""}/>` : "";
       if (style || stop || back) x += `<barline location="right">${style ? `<bar-style>${style}</bar-style>` : ""}${stop}${back}</barline>`;
@@ -769,6 +772,11 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   }
   const { measures, widths } = write(plan);
   const breaks = plan.length ? fitLines(plan, cap, widthOf(plan, widths), spread) : new Set();
+  // 3.19.2: before a section that opens with a repeat, the double bar line
+  // only at the end of a line: in the middle of one (an intro of one bar in
+  // front of it) the repeat sign alone, the two cannot stand at one point.
+  const midLine = (k) => k + 1 < plan.length && plan[k + 1].sectionStart && plan[k + 1].repeatStart && !breaks.has(k + 1);
+  const single = (x) => x.replace("<bar-style>light-light</bar-style>", "").replace('<barline location="right"></barline>', "");
   const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const creators = [
     ["composer", composer],
@@ -786,7 +794,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     `<identification>${creators}${copyright ? `<rights>${esc(copyright)}</rights>` : ""}<encoding><software>${esc(software)}</software><encoding-date>${day}</encoding-date></encoding></identification>`,
     '<part-list><score-part id="P1"><part-name print-object="no">Chords</part-name><score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program></midi-instrument></score-part></part-list>',
     `<part id="P1">`,
-    ...measures.map(([open, x], k) => `${open}${breaks.has(k) ? '<print new-system="yes"/>' : ""}${x}</measure>`),
+    ...measures.map(([open, x], k) => `${open}${breaks.has(k) ? '<print new-system="yes"/>' : ""}${midLine(k) ? single(x) : x}</measure>`),
     "</part>",
     "</score-partwise>",
     "",
