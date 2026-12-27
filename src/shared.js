@@ -26,7 +26,7 @@
 // has a fingerprint of the recording (how its sound rises, 50 times a
 // second), no longer needed: it is left unread.
 
-import { readGrid, musicFields, rebuildGrid, emptyGrid, beatsPerBar, nearestBar, chordsInBars, slotCount } from "./grid.js";
+import { readGrid, musicFields, rebuildGrid, emptyGrid, beatsPerBar, nearestBar, chordsInBars, slotCount, leadBeats } from "./grid.js";
 import { DETAIL_FIELDS, creditOf } from "./musicxml.js";
 import { lyricsShared, sharedLyricsFrom } from "./lyrics.js";
 import { tr } from "./i18n.js";
@@ -88,7 +88,8 @@ export function readShared(text) {
 
 // Whether the bars of a grid come at a steady tempo (every grid EUTERIA Web
 // makes): within 20 ms of those its tempo and first bar give; a grid in parts
-// (3.4.0), within 20 ms of those its parts give.
+// (3.4.0), within 20 ms of those its parts give. 3.20.0: from its first whole
+// bar, after the lead bar (src/grid.js leadBeats()).
 function steady(grid) {
   if (!(grid.bpm > 0) || grid.bars.length < 2) return false;
   if ((grid.parts && grid.parts.length) || (grid.fixes && grid.fixes.length)) {
@@ -96,7 +97,8 @@ function steady(grid) {
     return built.bars.length === grid.bars.length && grid.bars.every((t, i) => Math.abs(t - built.bars[i]) < 0.02);
   }
   const period = (beatsPerBar(grid.meter) * 60) / grid.bpm;
-  return grid.bars.every((t, i) => Math.abs(t - (grid.bars[0] + i * period)) < 0.02);
+  const from = leadBeats(grid) ? 1 : 0;
+  return grid.bars.every((t, i) => i < from || Math.abs(t - (grid.bars[from] + (i - from) * period)) < 0.02);
 }
 
 // The first bar an analysis marks: the first with a chord or where a
@@ -145,6 +147,11 @@ function within(chords, sections, bars) {
 export function pasteShared(shared, current, duration) {
   const src = readGrid({ music: shared.music }, Infinity);
   const empty = !src.chords.size && !src.sections.length && !shared.lyrics;
+  // 3.20.0: an analysis shared before, its song starting in the middle of a
+  // bar, is read with its lead bar (src/grid.js readGrid(): its chords and
+  // sections a bar on); its lyrics, by bar, a bar on with them.
+  const given = Array.isArray(shared.music && shared.music.bars) ? shared.music.bars.filter((t) => Number.isFinite(+t) && +t >= 0).length : 0;
+  const lifted = given && src.bars.length > given ? 1 : 0;
   if (!current.bars.length) {
     if (!src.bars.length) return { grid: { ...current, meter: src.meter, bpm: src.bpm }, built: false, base: { chords: new Map(), sections: [] }, tempo: "", meter: "", barsMoved: 0, empty };
     let grid;
@@ -160,7 +167,7 @@ export function pasteShared(shared, current, duration) {
     }
     const base = { chords: grid.chords, sections: grid.sections };
     const fit = within(grid.chords, grid.sections, grid.bars.length);
-    return { grid: { ...grid, ...fit, notes: current.notes || [] }, built, base, tempo: "", meter: "", barsMoved: 0, empty };
+    return { grid: { ...grid, ...fit, notes: current.notes || [] }, built, base, tempo: "", meter: "", barsMoved: lifted, empty };
   }
   const first = firstMarked(src);
   const k = first >= 0 && first < src.bars.length ? nearestBar(current.bars, src.bars[first]) - first : 0;
@@ -178,7 +185,7 @@ export function pasteShared(shared, current, duration) {
     base,
     tempo: tempoAgainst(current.bpm, src.bpm),
     meter: src.meter !== current.meter ? src.meter : "",
-    barsMoved: k,
+    barsMoved: k + lifted,
     empty,
   };
 }

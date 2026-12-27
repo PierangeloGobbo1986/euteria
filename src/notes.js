@@ -7,7 +7,9 @@
 // (Python) leaves alone. Notes may overlap (one for a section, one for a bar
 // of it), but two never have the same bars: the lane stacks those that
 // overlap, the longer over the shorter (noteRows()). They stay in EUTERIA:
-// Copy and Paste leave them, and the chord chart for MuseScore has none.
+// the chord chart for MuseScore has none. 3.20.0: Cut, Copy and Paste take
+// those wholly in the bars selected with their chords (app/editor.js), so
+// that a note goes where its chords go.
 
 export const MAX_NOTE = 2000; // characters
 

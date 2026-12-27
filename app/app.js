@@ -19,7 +19,7 @@ import { savedManifest, newProjectManifest, emptyProjectManifest, newProjectId, 
 import { recentSupported, listRecent, addRecent, removeRecent, recentFile, recentId, recentWritable, recentTrouble, within, dropOldRecent } from "../src/recent.js";
 import { settingsKey, practiceFromManifest, loadSettings, saveSettings, forgetSettings } from "../src/settings.js";
 import { TRACK_TITLES, STEM_NAMES, sliderToGain, gainToSlider, isTake, trackNameOf, TRACK_NAME_MAX } from "../src/project.js";
-import { readGrid, emptyGrid, applyGridEdits, extendGrid, newGrid, slotCount, allParts, partAt, barAt, barMeter, barNumber, chordTexts } from "../src/grid.js";
+import { readGrid, emptyGrid, applyGridEdits, extendGrid, newGrid, slotCount, allParts, partAt, barAt, barMeter, barNumber, chordTexts, leadBeats } from "../src/grid.js";
 import { detectHandheld } from "../src/device.js";
 import { h, fmtTime, fmtSize, fmtSigned, extensionOf, safeName, numberField, keyField, tunerField, confirmTap, icon, setIcon } from "./controls.js";
 import { countEvent, counted, toggleCounting } from "./counter.js";
@@ -107,6 +107,7 @@ function renderShortcuts() {
     [MAC ? "⌥← →" : "Alt+← →", tr("The words selected in Lyrics: a beat back or forward")],
     [tr("Backspace"), tr("Takes away the words selected in Lyrics")],
     [`${mod}C ${mod}X ${mod}V`, tr("The words selected in Lyrics: copied, cut; pasted on the beat clicked, in their rhythm")],
+    [`${mod}C ${mod}X ${mod}V`, tr("The bars selected: their chords, sections and notes copied, cut; pasted from the bar selected")],
   ];
   const mouse = [
     [tr("Click, drag"), tr("On the waveforms: the playhead there")],
@@ -115,7 +116,7 @@ function renderShortcuts() {
     [tr("Time scale"), tr("Drag it: scrolls. Shift-click: the nearest edge of the loop moves to the nearest beat")],
     [tr("Zoom"), tr("Pinch, or Ctrl+wheel; in the overview, drag the frame of the view or of the loop")],
     [tr("Tracks"), tr("Click a name: on or off; double-click it (or F2): rename the track; drag ⠿ (or ↑ ↓ on it): moves it; double-click a volume: 100%")],
-    [tr("Chords"), tr("Click a bar: its first beat; again: the beat clicked ({copy} then copies its chord alone). Shift-click or drag: more bars. Tab: next beat; Return: next bar; ← →: other bars; Delete clears them", { copy: `${mod}C` })],
+    [tr("Chords"), tr("Click a bar: its first beat; again: the beat clicked ({copy} then copies its chord alone, {cut} cuts it). Shift-click or drag: more bars. Tab: next beat; Return: next bar; ← →: other bars; Delete clears them", { copy: `${mod}C`, cut: `${mod}X` })],
     [tr("Sections"), tr("Click: a section (or a bar); again on the bars selected: their name")],
     [tr("Notes"), tr("Click a bar or a note, or drag along bars, and write. After a section: a click on its bars, the note of the section; again, the note of one bar")],
     [tr("Resting on a lane"), tr("The notes, the chords and the sections, whole")],
@@ -1009,7 +1010,7 @@ function metronomeClicksNow() {
   // A grid in parts (3.4.0) may have bars of more than one meter: the
   // pattern of each.
   if (metroFollowing()) return metronomeClicks(g, hasBeats(app.analysis) ? app.analysis.beats : null, g.parts && g.parts.length ? metro.patterns : metro.patterns[g.meter], until);
-  return steadyClicks({ bpm: metro.bpm, meter: g.meter, anchor: songGrid() ? g.bars[0] : 0, until }, metro.patterns[g.meter]);
+  return steadyClicks({ bpm: metro.bpm, meter: g.meter, anchor: songGrid() ? g.bars[leadBeats(g) ? 1 : 0] : 0, until }, metro.patterns[g.meter]); // 3.20.0: the first whole bar
 }
 
 // The part of the grid at the playhead ({bpm, meter}; the grid's own when it
@@ -2520,6 +2521,16 @@ function clipboardName() {
   const clip = app.clipboard;
   if (!clip) return "";
   return clip.tracks.length === 1 ? clip.tracks[0].title : tr("{n} tracks from {song}", { n: clip.tracks.length, song: clip.song });
+}
+
+// Cut, Copy and Paste of the bars (the tab Bars and chords; 3.20.0), with
+// their keys on a computer.
+function labelBarTools() {
+  if (phone) return; // the texts of the page, without keys
+  const mod = MAC ? "⌘" : "Ctrl+";
+  setAttr($("chord-cut"), "title", tr("Cut the chords, the sections and the notes of the selected bars ({keys})", { keys: `${mod}X` }));
+  setAttr($("chord-copy"), "title", tr("Copy the chords, the sections and the notes of the selected bars ({keys})", { keys: `${mod}C` }));
+  setAttr($("chord-paste"), "title", tr("Paste the chords, the sections and the notes copied ({keys})", { keys: `${mod}V` }));
 }
 
 // The tools of the clips (the tab Tracks), with their keys.
@@ -5147,8 +5158,10 @@ function wire() {
     true
   );
 
-  // The clips (a computer: the tab Tracks); Shortcuts; how to correct the words.
+  // The clips (a computer: the tab Tracks); Cut, Copy and Paste of the bars;
+  // Shortcuts; how to correct the words.
   labelClipTools();
+  labelBarTools();
   renderShortcuts();
   labelLyricsHow();
   window.addEventListener("resize", fitTabs);
@@ -5517,6 +5530,7 @@ function relabel() {
   if (chartField) chartField.relabel(tr("Bars per line"));
   labelSteps();
   labelClipTools();
+  labelBarTools();
   renderShortcuts();
   labelLyricsHow();
   labelLayoutSwitch();
@@ -5579,7 +5593,7 @@ function placeForLayout() {
   }
   $("bars-chords-slot").append($("chord-slots"));
   $("bars-bar-slot").append(document.querySelector("#chord-edit .bar-nav"));
-  $("bars-copy-slot").append($("chord-copy"), $("chord-paste"));
+  $("bars-copy-slot").append($("chord-cut"), $("chord-copy"), $("chord-paste"));
   $("bars-note-slot").append($("note-box"));
   const clear = $("clear-chords");
   clear.classList.remove("small", "ghost");

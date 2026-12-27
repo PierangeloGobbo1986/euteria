@@ -28,7 +28,7 @@
 // off (when on: clicks for 4 bars, then 2 silent, not at random):
 // songDefaults().
 
-import { METERS, barMeter, barShape, allParts, shaped } from "./grid.js";
+import { METERS, barMeter, barShape, allParts, shaped, leadBeats } from "./grid.js";
 
 const KEY = "euteria-metronome";
 // The settings' version: what a silent bar silences was kept from 2.0 on (by
@@ -148,7 +148,9 @@ export function metronomeClicks(grid, found, pattern, until = 0) {
   const perBar = beatsPerBar(grid.meter);
   const period = grid.bpm > 0 ? 60 / grid.bpm : (beats[beats.length - 1] - beats[0]) / (beats.length - 1);
   const kinds = patternFor(grid.meter, pattern);
-  const ref = bars.length ? bars[0] : beats[0];
+  // The first whole bar's line (3.20.0: the lead bar's beats are the last of
+  // a bar, src/grid.js leadBeats()).
+  const ref = bars.length ? bars[leadBeats(grid) ? 1 : 0] : beats[0];
   // The place of a beat in its bar, from the first bar, both ways.
   const place = (t) => (((Math.round((t - ref) / period) % perBar) + perBar) % perBar);
   const hits = Array.isArray(found) && found.length ? found : null;
@@ -193,7 +195,8 @@ function partClicks(grid, found, pattern, until) {
   const per0 = beatsPerBar(first.meter);
   const periodEnd = 60 / last.bpm;
   const perEnd = beatsPerBar(last.meter);
-  const ref = bars.length ? bars[0] : beats[0];
+  const leadIn = leadBeats(grid); // 3.20.0: the lead bar, its beats the last of a bar
+  const ref = bars.length ? bars[leadIn ? 1 : 0] : beats[0];
   const place0 = (t) => (((Math.round((t - ref) / period0) % per0) + per0) % per0);
   const hits = Array.isArray(found) && found.length ? found : null;
   // Each beat of the grid: its bar and its place in it.
@@ -211,7 +214,7 @@ function partClicks(grid, found, pattern, until) {
       list.push({ t, kind: kindsOf(first.meter)[p], first: p === 0, snap: true });
       continue;
     }
-    pos = moved ? 0 : pos + 1;
+    pos = moved ? (j === 0 && leadIn ? beatsPerBar(barMeter(grid, 0)) - leadIn : 0) : pos + 1;
     const meter = barMeter(grid, j);
     const kinds = kindsOf(meter);
     const shape = barShape(grid, j);

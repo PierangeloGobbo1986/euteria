@@ -40,7 +40,9 @@
 // - the pickup: the one bar with chords before the first section, that
 //   section starting right after it, is written from its first chord on, a
 //   measure outside the count of the bars (implicit), as a band starting on
-//   the 2nd or the 4th beat has it;
+//   the 2nd or the 4th beat has it; 3.20.0: not the lead bar (bar 0, the
+//   beats before the first bar line), written as a whole bar when it has
+//   chords, and left out with the bars before the first chord when not;
 // - repeats (3.8.0, foldOptions(): inside a section, so that the chart reads
 //   straight through, and only where that saves a line): 3.18.0, the cell of
 //   the section, the shortest run of bars it repeats from its start (3.19.0:
@@ -82,7 +84,7 @@
 // notes for the words: the lines are cut with their width (src/chartfit.js).
 
 import { fitLines, runLines, fitsLine, lineSpaces, headerSpaces } from "./chartfit.js";
-import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped } from "./grid.js";
+import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped, leadBeats } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
 import { readSuffix, spellParts, spellSuffix, xmlParts } from "./chordspell.js";
 import { sectionTitles } from "./sections.js";
@@ -213,7 +215,8 @@ function sungKey(lyrics, i) {
 // beatType, beatDiv (a beat in divisions), starts (its slots, in divisions),
 // barDiv, fermata (a bar longer than its meter: a stop, held), bpm, part}.
 // A bar shorter than its meter is written with as many beats as it has (2/4
-// for two beats of a 4/4).
+// for two beats of a 4/4); the lead bar (3.20.0, src/grid.js leadBeats())
+// whole, in its meter, its chords on their slots from its first beat.
 function barWriting(grid, i) {
   const parts = shaped(grid);
   const shape = parts ? barShape(grid, i) : { meter: grid.meter || "4/4", bpm: grid.bpm, irregular: null, beats: beatsPerBar(grid.meter || "4/4") };
@@ -221,7 +224,7 @@ function barWriting(grid, i) {
   const eighths = meter === "6/8";
   const beatDiv = eighths ? DIVISIONS / 2 : DIVISIONS;
   let beats = beatsPerBar(meter);
-  if (shape.irregular === "short") beats = Math.max(1, Math.min(beats - 1, Math.round(shape.beats)));
+  if (shape.irregular === "short" && !(i === 0 && leadBeats(grid))) beats = Math.max(1, Math.min(beats - 1, Math.round(shape.beats)));
   const starts = slotBeats(meter)
     .filter((b) => b < beats)
     .map((b) => b * beatDiv);
@@ -379,12 +382,15 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
     chords.push(barSlots(grid, i, before));
     before = chords[i];
   }
+  // 3.20.0: the lead bar (src/grid.js leadBeats()) without chords left out,
+  // compact or not (a section starting there starts on the bar after it).
+  const from = n > 1 && leadBeats(grid) && !hasChord(chords[0]) ? 1 : 0;
   const titles = sectionTitles(grid.sections || []);
   const sections = (grid.sections || [])
-    .map((s, k) => ({ lo: Math.max(0, s.lo), hi: Math.min(n - 1, s.hi), title: titles[k], name: s.label ? `label:${String(s.label).toLowerCase()}` : `kind:${s.kind}` }))
+    .map((s, k) => ({ lo: Math.max(from, s.lo), hi: Math.min(n - 1, s.hi), title: titles[k], name: s.label ? `label:${String(s.label).toLowerCase()}` : `kind:${s.kind}` }))
     .filter((s) => s.lo <= s.hi)
     .sort((a, b) => a.lo - b.lo);
-  let first = 0;
+  let first = from;
   let last = n - 1;
   let pickup = null;
   if (compact) {
@@ -395,7 +401,8 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
       first = Math.min(fc, fs);
       last = Math.max(withChords.length ? withChords[withChords.length - 1] : -1, ...sections.map((s) => s.hi));
     }
-    if (sections.length && fc === first && fc === fs - 1) {
+    // (3.20.0: not the lead bar, written whole: src/grid.js leadBeats())
+    if (sections.length && fc === first && fc === fs - 1 && !(fc === 0 && leadBeats(grid))) {
       pickup = { i: fc, from: Math.max(0, chords[fc].findIndex((t) => t && t.trim())) };
       first = fc + 1;
     }

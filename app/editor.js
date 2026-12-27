@@ -1,9 +1,11 @@
 // Editing the grid and the chords of the open song: the tempo of the grid
 // (BPM, doubled or halved with ×2 and ÷2), the meter, the first beat (a bar
 // starts there; Set first beat puts it at the playhead), the numbers of the
-// bars, the chords of each bar beat by beat, copying and pasting the chords
-// of several bars, clearing the chords. Every edit is kept in this browser
-// at once (src/settings.js), and written in the song's file by Save (app.js).
+// bars, the chords of each bar beat by beat, cutting, copying and pasting
+// the chords of several bars (3.20.0: with the sections and the notes wholly
+// in them; Cut, and Ctrl+X, ⌘X), clearing the chords. Every edit is kept in
+// this browser at once (src/settings.js), and written in the song's file by
+// Save (app.js).
 //
 // The editor is in the Song analysis card, always at hand: the bars and the
 // chords can be edited whenever they are shown (the eye), except while the
@@ -58,6 +60,7 @@ import {
   barMeter,
   beatsPerBar,
   allParts,
+  leadBeats,
   partAt,
   slotBeats,
   slotCount,
@@ -76,6 +79,32 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 function beatsSaid(grid, i) {
   const b = barShape(grid, i).beats;
   return Math.abs(b - Math.round(b)) < 0.1 ? String(Math.round(b)) : b.toFixed(1);
+}
+// What Copy, Cut and Paste of the bars say they did ("copied", "cut",
+// "pasted" into n bars): the chords, with the sections and the notes when
+// there were some (3.20.0: the notes).
+function clipSaid(how, n, sections, notes) {
+  const k = (sections ? 1 : 0) + (notes ? 2 : 0);
+  if (how === "copied")
+    return [
+      () => trn(n, "Chords of {n} bar copied.", "Chords of {n} bars copied."),
+      () => trn(n, "Chords and sections of {n} bar copied.", "Chords and sections of {n} bars copied."),
+      () => trn(n, "Chords and notes of {n} bar copied.", "Chords and notes of {n} bars copied."),
+      () => trn(n, "Chords, sections and notes of {n} bar copied.", "Chords, sections and notes of {n} bars copied."),
+    ][k]();
+  if (how === "cut")
+    return [
+      () => trn(n, "Chords of {n} bar cut.", "Chords of {n} bars cut."),
+      () => trn(n, "Chords and sections of {n} bar cut.", "Chords and sections of {n} bars cut."),
+      () => trn(n, "Chords and notes of {n} bar cut.", "Chords and notes of {n} bars cut."),
+      () => trn(n, "Chords, sections and notes of {n} bar cut.", "Chords, sections and notes of {n} bars cut."),
+    ][k]();
+  return [
+    () => trn(n, "Chords pasted into {n} bar.", "Chords pasted into {n} bars."),
+    () => trn(n, "Chords and sections pasted into {n} bar.", "Chords and sections pasted into {n} bars."),
+    () => trn(n, "Chords and notes pasted into {n} bar.", "Chords and notes pasted into {n} bars."),
+    () => trn(n, "Chords, sections and notes pasted into {n} bar.", "Chords, sections and notes pasted into {n} bars."),
+  ][k]();
 }
 // Keys that start typing a chord when bars are selected (a computer).
 const CHORD_KEY = /^[A-Ga-gN%]$/;
@@ -103,6 +132,7 @@ export class Editor {
     this.beatMode = false;
     this.noteShown = ""; // the note the field showed (2.21)
     this.clipSections = []; // the sections copied with them (2.15), from their first bar
+    this.clipNotes = []; // the notes copied with them (3.20.0), from their first bar
     this.target = null; // the bars whose chords the fields show
     this.shown = []; // what each field showed
     this.slot = 0; // the beat being written (its slot)
@@ -238,6 +268,7 @@ export class Editor {
     $("bar-box").append(this.bar.el);
     $("bar-prev").addEventListener("click", () => this.move(-1, false));
     $("bar-next").addEventListener("click", () => this.move(1, false));
+    $("chord-cut").addEventListener("click", () => this.cut());
     $("chord-copy").addEventListener("click", () => this.copy());
     $("chord-paste").addEventListener("click", () => this.paste());
 
@@ -387,6 +418,17 @@ export class Editor {
       e.preventDefault();
       if (this.beatMode) this.copyChord(k);
       else this.copy();
+    } else if (mod && !e.altKey && !e.shiftKey && (e.key === "x" || e.key === "X")) {
+      // 3.20.0: as Ctrl+C, ⌘C; part of the text selected, the field's own.
+      const all = input.selectionStart === input.selectionEnd || (input.selectionStart === 0 && input.selectionEnd === input.value.length);
+      if (!all) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      if (this.beatMode) this.cutChord(k);
+      else {
+        this.cut();
+        this.focusSlot(k);
+      }
     } else if (mod && !e.altKey && !e.shiftKey && (e.key === "v" || e.key === "V")) {
       if (this.clipKind === "chord" && this.clipChord !== null) {
         e.preventDefault();
@@ -1062,7 +1104,7 @@ export class Editor {
     if (from && this.grid.bars.length) next = spliceGrid(this.grid, fit, this.duration);
     else {
       next = rebuildGrid({ ...this.grid, bpm: fit.bpm, meter: fit.meter, firstBeat: fit.anchor, parts: fit.parts || [], fixes: [] }, this.duration);
-      next.offset = 0;
+      next.offset = leadBeats(next) ? -1 : 0; // the first whole bar 1 (3.20.0: the lead bar 0)
     }
     delete next.shift;
     delete next.to;
@@ -1121,11 +1163,36 @@ export class Editor {
     this.loadInput();
   }
 
-  // The chords of the bars selected, and the sections wholly in them (2.15:
-  // a section selected is copied with its name).
+  // The chords of the bars selected, and the sections and the notes wholly
+  // in them (2.15: a section selected is copied with its name; 3.20.0: the
+  // notes, so that they go where their chords go).
   copy() {
     this.commitInput();
     if (!this.sel) return;
+    this._clip();
+    this.say(clipSaid("copied", this.clip.length, this.clipSections.length, this.clipNotes.length));
+  }
+
+  // Cut (3.20.0): the bars selected copied, then left without what was
+  // copied (their chords, the sections and the notes wholly in them), to be
+  // pasted elsewhere; one step to undo.
+  cut() {
+    this.commitInput();
+    if (!this.sel) return;
+    const { lo, hi } = this.sel;
+    this._clip();
+    let sections = this.grid.sections || [];
+    for (const x of this.clipSections) sections = setSection(sections, lo + x.lo, lo + x.hi, null);
+    const notes = (this.grid.notes || []).filter((x) => !(x.lo >= lo && x.hi <= hi));
+    this.ctx.app.grid = { ...this.grid, sections, notes };
+    this._setChords(lo, hi, () => null);
+    this.loadInput();
+    this.say(clipSaid("cut", this.clip.length, this.clipSections.length, this.clipNotes.length));
+  }
+
+  // What Copy and Cut take: the chords of the bars selected, the sections
+  // and the notes wholly in them, from the first bar.
+  _clip() {
     const { lo, hi } = this.sel;
     this.clipKind = "bars";
     this.clip = [];
@@ -1133,10 +1200,10 @@ export class Editor {
       const slots = this.grid.chords.get(i);
       this.clip.push(slots ? [...slots] : null);
     }
-    // From the first bar copied.
-    this.clipSections = (this.grid.sections || []).filter((s) => s.lo >= lo && s.hi <= hi).map((s) => ({ ...s, lo: s.lo - lo, hi: s.hi - lo }));
-    const n = this.clip.length;
-    this.say(this.clipSections.length ? trn(n, "Chords and sections of {n} bar copied.", "Chords and sections of {n} bars copied.") : trn(n, "Chords of {n} bar copied.", "Chords of {n} bars copied."));
+    const inside = (x) => x.lo >= lo && x.hi <= hi;
+    const from = (x) => ({ ...x, lo: x.lo - lo, hi: x.hi - lo });
+    this.clipSections = (this.grid.sections || []).filter(inside).map(from);
+    this.clipNotes = (this.grid.notes || []).filter(inside).map(from);
   }
 
   // The chord of beat k of the bars selected, as its field shows it (in the
@@ -1157,6 +1224,28 @@ export class Editor {
     this.say(tr("Chord copied: {chord}.", { chord: text }));
   }
 
+  // The chord of beat k copied alone, and taken away from the bars selected
+  // (3.20.0), as if its field were emptied.
+  cutChord(k) {
+    this.commitInput();
+    if (!this.sel) return;
+    const input = this.slots[k];
+    const text = (input.value || "").trim();
+    if (!text) {
+      this.say(tr("No chord on this beat to cut."));
+      return;
+    }
+    this.clipChord = text;
+    this.clipKind = "chord";
+    try {
+      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+    } catch (_) {}
+    input.value = "";
+    this.commitInput(k);
+    this.loadInput();
+    this.say(tr("Chord cut: {chord}.", { chord: text }));
+  }
+
   // The chord copied alone, on beat k of the bars selected, as if typed in
   // its field.
   pasteChord(k) {
@@ -1175,7 +1264,9 @@ export class Editor {
   // selected: all the chords copied, from there. Copied in another meter,
   // they move to the beats of this one. Sections copied take the place of
   // those in the bars pasted into, repeated with the chords (each one whole),
-  // numbered again in order (Verse 2 after Verse 1); one step to undo.
+  // numbered again in order (Verse 2 after Verse 1); the notes copied
+  // (3.20.0) take the place of those wholly in the bars pasted into, repeated
+  // in the same way; one step to undo.
   paste() {
     this.commitInput();
     if (!this.sel || !this.clip.length) return;
@@ -1188,11 +1279,16 @@ export class Editor {
       for (let base = lo; base <= hi; base += n) for (const s of copied) if (base + s.hi <= hi) sections = setSection(sections, base + s.lo, base + s.hi, s);
       this.ctx.app.grid = { ...this.grid, sections };
     }
+    const noted = this.clipNotes || [];
+    if (noted.length) {
+      let notes = (this.grid.notes || []).filter((x) => !(x.lo >= lo && x.hi <= hi));
+      for (let base = lo; base <= hi; base += n) for (const x of noted) if (base + x.hi <= hi) notes = setNote(notes, base + x.lo, base + x.hi, x.text);
+      this.ctx.app.grid = { ...this.grid, notes };
+    }
     // Each bar on the slots of its meter (copied in another, or a grid in parts).
     this._setChords(lo, hi, (k) => (this.clip[k % n] ? toSlots(this.clip[k % n], barMeter(this.grid, lo + k)) : null));
     this.select({ anchor: lo, lo, hi }, { reveal: true });
-    const m = hi - lo + 1;
-    this.say(copied.length ? trn(m, "Chords and sections pasted into {n} bar.", "Chords and sections pasted into {n} bars.") : trn(m, "Chords pasted into {n} bar.", "Chords pasted into {n} bars."));
+    this.say(clipSaid("pasted", hi - lo + 1, copied.length, noted.length));
   }
 
   // Keys while editing (the focus is not in a field). Returns true if used.
@@ -1202,6 +1298,11 @@ export class Editor {
     if (mod && !e.altKey && !e.shiftKey && (e.key === "c" || e.key === "C") && this.sel && !String(window.getSelection() || "")) {
       e.preventDefault();
       this.copy();
+      return true;
+    }
+    if (mod && !e.altKey && !e.shiftKey && (e.key === "x" || e.key === "X") && this.sel && !String(window.getSelection() || "")) {
+      e.preventDefault();
+      if (!e.repeat) this.cut();
       return true;
     }
     if (mod && !e.altKey && !e.shiftKey && (e.key === "v" || e.key === "V") && this.sel && this.clipKind === "chord" && this.clipChord !== null) {
@@ -1326,6 +1427,7 @@ export class Editor {
     for (const input of this.slots) input.disabled = !sel;
     this.note.disabled = !sel;
     $("chord-slots").classList.toggle("off", !sel);
+    $("chord-cut").disabled = !sel;
     $("chord-copy").disabled = !sel;
     $("chord-paste").disabled = !sel || !this.clip.length;
     $("deselect-bars").hidden = !sel; // beside Sections (a computer, 2.15)

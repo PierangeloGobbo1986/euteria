@@ -55,7 +55,12 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.19.2** (December 2026): in the chart for MuseScore, a thin double bar line at
+text sung again. **3.20.0** (December 2026): a song that starts in the middle of a bar has the
+beats before its first bar line as bar 0, shorter than the others, the other numbers as before:
+chords are written in it as in any bar, and the chart for MuseScore writes it as a whole bar in
+the song's meter, its chords from beat 1, or leaves it out when it has none; *Cut* beside *Copy*
+and *Paste* (Ctrl+X, Ctrl+C, Ctrl+V, ⌘ on a Mac), the three now with the sections and the notes
+wholly in the bars selected, to move bars forward or back. **3.19.2** (December 2026): in the chart for MuseScore, a thin double bar line at
 the end of each section also when the next opens with a repeat (at the end of the line before
 it), none after the pickup. **3.19.1** (December 2026): in the chart for MuseScore, with *Optimize*, sections
 with the same bars go to a new line at the same points (a verse with one verse of words under it
@@ -392,7 +397,12 @@ section, when that comes before: an intro of drums alone, named) and ends at the
 (or the last section); the one bar with chords right before the first section, that section
 starting after it, is a pickup, written from its first chord on (a beat when the band comes
 in on the 4th, three on the 2nd), a measure outside the count (`implicit`); the measures are
-numbered from 1.
+numbered from 1. Bar 0, the lead bar (3.20.0, below under *Bar numbers*), is never the pickup:
+with chords it is written as a whole bar in the song's meter, its chords on their beats from beat
+1 (a measure of its own, numbered 1); without chords it is left out, compact or not, a section
+starting on it starting on the bar after it. The charts of before are the same while bar 0 has
+no chords (every chart of the eleven projects checked, at 3 to 6 bars per line, with and without
+*Optimize*, *Repeats* and the words).
 
 *Repeats* (on until turned off, beside *Bars per line*, kept in the browser; 3.8.0,
 `foldOptions()`): inside a section, so that the chart reads straight through, and only where
@@ -918,21 +928,29 @@ open:
   selected is copied with its name): pasted, they take the place of the sections in the
   bars pasted into, repeated with the chords, and are numbered again (*Verse 1* pasted
   after it becomes *Verse 2*); one step to undo. Part of a section copies its chords only.
+  3.20.0: the notes wholly in the bars copied go with them too, so that a note goes where
+  its chords go: pasted, they take the place of the notes wholly in the bars pasted into,
+  repeated in the same way. *Cut* (Ctrl+X, ⌘X) copies the bars selected and takes away
+  what it copied (their chords, the sections and the notes wholly in them), one step to
+  undo; with *Paste* it moves bars forward or back (Verse 2 cut and pasted a bar later:
+  its chords, its name and its notes a bar on). The words stay where they are sung: they
+  are kept by time, not by bar. With a beat chosen, Ctrl+X or ⌘X cuts its chord alone.
   On a computer, Return with bars selected opens *Bars and chords* at their field. On a computer: a click puts the cursor in the field of the beat
   clicked, a key from A to G starts a chord on the beat lit, ← → move the selection
-  (Shift: extend it), Delete clears it, Ctrl+C and Ctrl+V (⌘ on a Mac) copy and paste.
+  (Shift: extend it), Delete clears it, Ctrl+X, Ctrl+C and Ctrl+V (⌘ on a Mac) cut, copy
+  and paste.
   With another meter the chords move to its beats, by where they fall in the bar (from
   4/4 to 6/8, beat 3 goes on beat 4 of 6/8; two landing on the same beat share it). A
   project saved before 2.7 has one text a bar (*C G*): it opens with its chords spread
   over the bar, the same way.
 - **The tools of the chords**: on a computer the tab *Bars and chords* (2.14): *View* (the
-  eye), *Chords of the bar* (the fields of the beats), *Bar* (‹ n ›), *Edit* (*Copy* and
+  eye), *Chords of the bar* (the fields of the beats), *Bar* (‹ n ›), *Edit* (*Cut*, *Copy* and
   *Paste*, *Clear chords*: it removes every chord and keeps the grid, *Undo* brings them
   back; a grid not wanted is hidden with the eye) and *Note* (2.21, where *How to* was:
   its lines are in *Shortcuts* now, under *Chords*, *Sections* and *Notes*); on the phone
   (over the timeline, 2.5) the eye and *Zoom*, then the fields of the
-  beats in a row of their own, then the field *Note*, then the bar with *Copy* and *Paste*,
-  then the notation and *Clear chords*. What they do (chords copied, pasted, cleared, bars renumbered) is said in
+  beats in a row of their own, then the field *Note*, then the bar with *Cut*, *Copy* and *Paste*,
+  then the notation and *Clear chords*. What they do (chords cut, copied, pasted, cleared, bars renumbered) is said in
   the band of the messages. A button beside *Chords*, in the column of the timeline (on the
   phone, beside *Clear chords*), switches every
   chord between letters and the Italian names, written in capitals so that the m of a minor
@@ -997,6 +1015,23 @@ open:
 - **Bar numbers**: *Bar* shows the number of the bar selected; typing another number
   renumbers every bar from it (the bar number offset of EUTERIA (Python)), for a pickup
   bar or a song that starts in the middle.
+- **Bar 0, the lead bar** (3.20.0, `leadBeats()` in `src/grid.js`): a song whose first beat
+  comes before its first bar line (it starts in the middle of a bar, or with a pickup) has
+  those beats as a bar of their own, bar 0, shorter than its meter; the first whole bar is
+  still 1. Before 3.20.0 those beats were in no bar, and no chord could go there. It is
+  shown and edited as any bar (the lanes of the timeline, *Bars and chords*, the card's
+  *Lyrics*), its slots on its beats from its first one (those past its end at its end, as
+  in a short bar). The metronome counts its beats as the last of a bar, the accent on bar 1,
+  as before. The chart for MuseScore writes it as a whole bar when it has chords, and leaves
+  it out when it has none (applause before a live song). A grid built from its anchor makes
+  it (`buildGrid()`); a project saved before 3.20.0 opens with it (`readGrid()`), what is
+  kept by bar (chords, sections, notes) a bar on and the numbers as they were, and so do the
+  edits kept in the browser by an older version (`applyGridEdits()`: those without `lead`),
+  and an analysis shared before (`pasteShared()` in `src/shared.js`: its lyrics, by bar, a
+  bar on with its chords). It is the lead bar when it starts on the first beat of the song,
+  off the bar lines of the first part (its anchor, tempo and meter), and bar 1 on one: a
+  bar 0 merged with bar 1 by hand is a long bar instead, and a project saved by 3.20.0 has
+  it in its bars, which an older version shows as a short bar 0.
 - **The sections** (2.2): the form of the song, in a lane of its own at the top, over the
   chords (*Sections*, beside it on a computer), each section a coloured block along its bars with
   its name. The names are *Intro*, *Verse*, *Pre-chorus*, *Chorus*, *Bridge*, *Solo*,
@@ -1035,7 +1070,8 @@ open:
   Return keeps it, Escape gives back the one before, an empty note is taken away (one step
   to undo, said in the band of the messages). The notes stay with their bars when the grid
   is rebuilt, are saved in the project as `music.notes` (`first_bar`, `last_bar`, `text`,
-  up to 2000 characters), and stay in EUTERIA: *Copy* and *Paste* leave them, and the chord
+  up to 2000 characters), and stay in EUTERIA: *Cut*, *Copy* and *Paste* take those wholly
+  in the bars selected with their chords (3.20.0; before, they left them), and the chord
   chart for MuseScore has none. On a computer the mouse resting a moment on the lanes shows
   what they say, whole, in a box beside it: the notes of the bar (each with its bars), its
   chords with their beats (*Bar 12: Dm7 (1), G7 (3)*), the name of its section with its
