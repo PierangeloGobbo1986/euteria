@@ -25,7 +25,7 @@
 // read as their words); keepBeats() puts them on the beats they were on.
 
 import { parseLyrics, wordKey, alignWords, missingLines, placeWords, hearingWindows, readingWindows, readingText, finalTimes, snapToAttacks, lineSections, guessLanguage, sungBefore, wordSpan, activity, voiceAttacks, voiceEntries, lineEntries, splitLines, afterHeard } from "./lyrics-align.js";
-import { barAt, barLength, slotTimes, barSlotCount } from "./grid.js";
+import { barAt, barLength, slotTimes, barSlotCount, leadFrom } from "./grid.js";
 import { sectionTitles } from "./sections.js";
 
 export const LYRICS_VERSION = 2;
@@ -242,18 +242,28 @@ const leadOf = (len) => Math.min(LEAD, LEAD_SHARE * len);
 
 // The slot of time t: {bar, slot, start, end} (start and end: the times of
 // the slot and of the next one; a slot of an irregular bar past its end
-// skipped), bar -1 before the first bar.
+// skipped; of the lead bar, 3.20.1, the slots of the beats the song does not
+// have, at its start, skipped for the first it has), bar -1 before the
+// first bar.
 function slotAt(grid, t) {
   const bars = grid.bars;
   const bar = barAt(grid, t);
   if (bar < 0) return { bar: -1, slot: 0, start: NaN, end: NaN };
   const at = slotTimes(grid, bar);
-  let slot = 0;
-  for (let k = 1; k < at.length; k++) if (t >= at[k] - 1e-6 && at[k] > at[k - 1]) slot = k;
   const end = bar + 1 < bars.length ? bars[bar + 1] : bars[bar] + barLength(grid, bar);
+  let slot = 0;
+  for (let k = 1; k < at.length; k++) if (t >= at[k] - 1e-6 && at[k] < end - 1e-6) slot = k;
   let k = slot + 1;
   while (k < at.length && at[k] <= at[slot]) k++;
   return { bar, slot, start: at[slot], end: k < at.length ? at[k] : end, next: k < at.length ? { bar, slot: k } : bar + 1 < bars.length ? { bar: bar + 1, slot: 0 } : null };
+}
+
+// The seconds of slot k0 of the first bar, the first the song has (the lead
+// bar's, 3.20.1): to the next slot after it, or the bar's end.
+function firstSlotLength(grid, k0) {
+  const first = slotTimes(grid, 0);
+  const after = first.find((x, k) => k > k0 && x > first[k0]);
+  return (after !== undefined ? after : grid.bars[0] + barLength(grid, 0)) - first[k0];
 }
 
 // The bar of time t and its beat (the slot a chord may start on, the slash
@@ -264,9 +274,9 @@ export function beatOf(grid, t) {
   if (!bars.length) return { bar: -1, slot: 0 };
   const s = slotAt(grid, t);
   if (s.bar < 0) {
-    const first = slotTimes(grid, 0);
-    const len = (first.length > 1 ? first[1] : bars[0] + barLength(grid, 0)) - first[0];
-    return bars[0] - t <= leadOf(len) ? { bar: 0, slot: 0 } : { bar: -1, slot: 0 };
+    const k0 = leadFrom(grid); // 3.20.1: the lead bar's first beat
+    const len = firstSlotLength(grid, k0);
+    return bars[0] - t <= leadOf(len) ? { bar: 0, slot: k0 } : { bar: -1, slot: 0 };
   }
   if (s.next && s.end > s.start && s.end - t <= leadOf(s.end - s.start)) return s.next;
   return { bar: s.bar, slot: s.slot };
@@ -279,9 +289,9 @@ function nearestBeat(grid, t, ahead) {
   if (!bars.length) return { bar: -1, slot: 0 };
   const s = slotAt(grid, t);
   if (s.bar < 0) {
-    const first = slotTimes(grid, 0);
-    const len = (first.length > 1 ? first[1] : bars[0] + barLength(grid, 0)) - first[0];
-    return bars[0] - t <= ahead * len ? { bar: 0, slot: 0 } : { bar: -1, slot: 0 };
+    const k0 = leadFrom(grid);
+    const len = firstSlotLength(grid, k0);
+    return bars[0] - t <= ahead * len ? { bar: 0, slot: k0 } : { bar: -1, slot: 0 };
   }
   if (s.next && s.end > s.start && s.end - t <= ahead * (s.end - s.start)) return s.next;
   return { bar: s.bar, slot: s.slot };
@@ -336,7 +346,7 @@ export function chartWords(lyrics, grid) {
     const t = lyrics.times[i];
     if (!w.key || !Number.isFinite(t)) return; // punctuation alone
     let { bar, slot } = beatOf(grid, t);
-    if (bar < 0) [bar, slot] = [0, 0];
+    if (bar < 0) [bar, slot] = [0, leadFrom(grid)];
     if (!out.has(bar)) out.set(bar, new Map());
     const beats = out.get(bar);
     beats.set(slot, beats.has(slot) ? `${beats.get(slot)} ${w.text}` : w.text);
@@ -375,6 +385,7 @@ export function slotsOf(grid) {
   const slot = [];
   const start = [];
   const end = [];
+  const k0 = leadFrom(grid);
   for (let i = 0; i < n; i++) {
     first[i] = bar.length;
     const at = slotTimes(grid, i);
@@ -387,6 +398,8 @@ export function slotsOf(grid) {
           break;
         }
       }
+      // 3.20.1: a beat the lead bar does not have, empty at its start.
+      if (i === 0 && k < k0) e = at[k];
       bar.push(i);
       slot.push(k);
       start.push(at[k]);

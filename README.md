@@ -55,7 +55,12 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.20.0** (December 2026): a song that starts in the middle of a bar has the
+text sung again. **3.20.1** (December 2026): bar 0 has its beats as the last of the bar, as the
+metronome counts them (one beat in 4/4 is beat 4; 3.20.0 counted them from its first), the
+beats the song does not have empty and grey, taking no chord and no word; words sung there (a
+singer coming in before bar 1) are on their beat, and keep bar 0 in the chart for MuseScore,
+written whole with rests on the beats the song does not have, its chords and words on their
+beats. **3.20.0** (December 2026): a song that starts in the middle of a bar has the
 beats before its first bar line as bar 0, shorter than the others, the other numbers as before:
 chords are written in it as in any bar, and the chart for MuseScore writes it as a whole bar in
 the song's meter, its chords from beat 1, or leaves it out when it has none; *Cut* beside *Copy*
@@ -398,11 +403,13 @@ section, when that comes before: an intro of drums alone, named) and ends at the
 starting after it, is a pickup, written from its first chord on (a beat when the band comes
 in on the 4th, three on the 2nd), a measure outside the count (`implicit`); the measures are
 numbered from 1. Bar 0, the lead bar (3.20.0, below under *Bar numbers*), is never the pickup:
-with chords it is written as a whole bar in the song's meter, its chords on their beats from beat
-1 (a measure of its own, numbered 1); without chords it is left out, compact or not, a section
-starting on it starting on the bar after it. The charts of before are the same while bar 0 has
-no chords (every chart of the eleven projects checked, at 3 to 6 bars per line, with and without
-*Optimize*, *Repeats* and the words).
+with chords or words (3.20.1: words too, a singer coming in before bar 1) it is written as a
+whole bar in the song's meter, a measure of its own numbered 1: rests on the beats the song does
+not have, a slash on each of the others with its chords and words (its beats the last of the
+bar: one beat in 4/4 is beat 4; 3.20.0 wrote its chords from beat 1); without either it is left
+out, compact or not, a section starting on it starting on the bar after it. The charts of before
+are the same while bar 0 has no chords and no words (every chart of the eleven projects checked,
+at 3 to 6 bars per line, with and without *Optimize*, *Repeats* and the words).
 
 *Repeats* (on until turned off, beside *Bars per line*, kept in the browser; 3.8.0,
 `foldOptions()`): inside a section, so that the chart reads straight through, and only where
@@ -1020,10 +1027,16 @@ open:
   those beats as a bar of their own, bar 0, shorter than its meter; the first whole bar is
   still 1. Before 3.20.0 those beats were in no bar, and no chord could go there. It is
   shown and edited as any bar (the lanes of the timeline, *Bars and chords*, the card's
-  *Lyrics*), its slots on its beats from its first one (those past its end at its end, as
-  in a short bar). The metronome counts its beats as the last of a bar, the accent on bar 1,
-  as before. The chart for MuseScore writes it as a whole bar when it has chords, and leaves
-  it out when it has none (applause before a live song). A grid built from its anchor makes
+  *Lyrics*). Its beats are the last of the bar (3.20.1, `leadFrom()`; 3.20.0 had its slots
+  from its first beat): in 4/4 one beat is beat 4, three are 2, 3 and 4, each slot on its beat
+  counted back from the bar's end; the slots of the beats the song does not have are empty, at
+  its start: their fields in *Bars and chords* are off with bar 0 alone selected (the cursor on
+  its first beat), their cells in the card's *Lyrics* grey, taking no word and no chord, and a
+  chord written there (with other bars, or pasted) goes to its first beat when that has none
+  (`foldLead()`); its chords as 3.20.0 wrote them, read, go to their beats (`liftLead()`). The
+  metronome counts its beats as the last of a bar, the accent on bar 1, as before. The chart
+  for MuseScore writes it as a whole bar when it has chords or words, and leaves it out when it
+  has neither (applause before a live song). A grid built from its anchor makes
   it (`buildGrid()`); a project saved before 3.20.0 opens with it (`readGrid()`), what is
   kept by bar (chords, sections, notes) a bar on and the numbers as they were, and so do the
   edits kept in the browser by an older version (`applyGridEdits()`: those without `lead`),

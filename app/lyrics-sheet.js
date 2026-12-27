@@ -61,7 +61,7 @@
 
 import { tr } from "../src/i18n.js";
 import { beatOf, wordAt, shiftWords, slotsOf, slotIndexAt, rewriteWord, dropWords, voiceOnsets, placedCount, writeWords, copyWords, pasteWords } from "../src/lyrics.js";
-import { barAt, barNumber, barLength, slotTimes } from "../src/grid.js";
+import { barAt, barNumber, barLength, slotTimes, leadFrom } from "../src/grid.js";
 import { sectionTitles, sectionColor } from "../src/sections.js";
 import { notesAt } from "../src/notes.js";
 
@@ -73,7 +73,7 @@ const VIEW_KEY = "euteria-lyrics-view"; // "bars" or "text" (3.11.0)
 const VIEWS = ["bars", "text"];
 // Where a click lands: a beat of the bars, a beat of the text (with a chord
 // or words), a bar line of the text.
-const SPOTS = ".ls-beat, .lt-cell, .lt-bl[data-bar]";
+const SPOTS = ".ls-beat:not(.ls-gone), .lt-cell, .lt-bl[data-bar]"; // 3.20.1: not the beats the lead bar does not have
 // The keys' copy, cut and paste (3.17.0): the page's own event waited for
 // (Chrome on a Mac sends it a moment after the keys), then done by the card;
 // that event, coming later still, not acted on again.
@@ -388,9 +388,12 @@ export class LyricsSheet {
     beats.className = "ls-beats";
     const count = slots.first[bar + 1] - slots.first[bar];
     beats.style.setProperty("--beats", String(count));
+    const gone = bar === 0 ? leadFrom(grid) : 0; // 3.20.1
     for (let k = 0; k < count; k++) {
       const cell = document.createElement("div");
-      cell.className = "ls-beat";
+      // The beats the lead bar does not have (before the song): grey,
+      // taking no word and no chord.
+      cell.className = k < gone ? "ls-beat ls-gone" : "ls-beat";
       cell.dataset.bar = String(bar);
       cell.dataset.slot = String(k);
       const chord = document.createElement("div");
@@ -672,11 +675,14 @@ export class LyricsSheet {
     this.cur = { bar, word };
     if (bar >= 0 && this.head && this.head.isConnected) {
       const at = slotsAt(grid, bar);
+      const close = grid.bars[bar] + barLength(grid, bar);
       let k = 0;
-      for (let j = 1; j < at.length; j++) if (t >= at[j] && at[j] > at[j - 1]) k = j;
+      // (3.20.1: of the slots at the same time, the last: the lead bar's
+      // first beat the song has after those it does not have.)
+      for (let j = 1; j < at.length; j++) if (t >= at[j] && at[j] < close) k = j;
       const cell = this.cells.get(`${bar}:${k}`);
       if (cell) {
-        const end = k + 1 < at.length && at[k + 1] > at[k] ? at[k + 1] : grid.bars[bar] + barLength(grid, bar);
+        const end = k + 1 < at.length && at[k + 1] > at[k] ? at[k + 1] : close;
         const frac = Math.max(0, Math.min(1, (t - at[k]) / Math.max(1e-3, end - at[k])));
         const left = `${Math.round(cell.offsetLeft + frac * cell.offsetWidth)}px`;
         if (this.head.style.left !== left) this.head.style.left = left;
@@ -800,7 +806,7 @@ export class LyricsSheet {
     const d = this.drag;
     d.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY - 10}px)`;
     const under = document.elementFromPoint(e.clientX, e.clientY);
-    const cell = under && under.closest && under.closest("#lyrics-bars .ls-beat");
+    const cell = under && under.closest && under.closest("#lyrics-bars .ls-beat:not(.ls-gone)");
     if (cell !== d.target) {
       if (d.target) d.target.classList.remove("ls-target");
       d.target = cell || null;
@@ -1080,7 +1086,7 @@ export class LyricsSheet {
   writeChordAt(el) {
     if (!this.chordsEditable()) return;
     const cell = el.closest(".ls-beat, .lt-cell");
-    if (!cell) return;
+    if (!cell || cell.classList.contains("ls-gone")) return;
     const bar = +cell.dataset.bar;
     const slot = +cell.dataset.slot;
     if (!(bar >= 0 && bar < this.drawn.grid.bars.length)) return;
@@ -1140,7 +1146,7 @@ export class LyricsSheet {
     let bestG = step > 0 ? Infinity : -Infinity;
     for (const el of this.body.querySelectorAll(".ls-chord, .lt-ch")) {
       const cell = el.closest(".ls-beat, .lt-cell");
-      if (!cell) continue;
+      if (!cell || cell.classList.contains("ls-gone")) continue;
       const g = slots.first[+cell.dataset.bar] + (+cell.dataset.slot || 0);
       if (step > 0 ? g > at && g < bestG : g < at && g > bestG) {
         best = el;

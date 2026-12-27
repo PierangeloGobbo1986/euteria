@@ -313,18 +313,24 @@ export function readGrid(manifest, duration) {
       grid.offset -= 1;
     }
   }
+  // 3.20.1: the chords of the lead bar as 3.20.0 wrote them (from its first
+  // beat) on its beats as they are now (the last of the bar).
+  grid.chords = liftLead(grid, grid.chords);
   return grid;
 }
 
 // The lead bar (3.20.0). A song that starts in the middle of a bar, its first
 // bar line after its first beat, has the beats before that bar line as a bar
 // of their own, bar 0, shorter than its meter: numbered 0 (the first whole
-// bar is still 1), its chords written as in any bar, the slots on its beats
-// from its first one; the chart for MuseScore writes it as a whole bar, or
-// leaves it out when it has no chords (src/musicxml.js), the metronome counts
-// its beats as the last ones of a bar (src/metronome.js). buildGrid() makes
-// it; readGrid() adds it to a project saved before. A bar 0 is the lead bar
-// when it starts on the first beat of the song, off the bar lines of the
+// bar is still 1), its chords written as in any bar; the metronome counts its
+// beats as the last ones of a bar (src/metronome.js), and so do its slots
+// (3.20.1, slotTimes(): one beat in 4/4 is beat 4; 3.20.0 had them from its
+// first beat), those of the beats the song does not have (leadFrom()) empty,
+// at its start, taking no chord and no word. The chart for MuseScore writes
+// it as a whole bar when it has chords or words, rests on the beats the song
+// does not have, and leaves it out otherwise (src/musicxml.js). buildGrid()
+// makes it; readGrid() adds it to a project saved before. A bar 0 is the lead
+// bar when it starts on the first beat of the song, off the bar lines of the
 // first part (its anchor, tempo and meter), and bar 1 on one. How many beats
 // it has; 0 when the grid has none.
 export function leadBeats(grid) {
@@ -341,6 +347,60 @@ export function leadBeats(grid) {
   if (Math.abs(bars[0] - beats[0]) > 0.25 * T || onLine(bars[0]) || !onLine(bars[1])) return 0;
   const n = Math.round((bars[1] - bars[0]) / T);
   return n > 0 && n < beatsPerBar(first.meter) ? n : 0;
+}
+
+// The first slot of the lead bar the song has (3.20.1): the slot its first
+// beat falls in, its beats being the last of the bar (in 4/4, one beat: 3,
+// beat 4; three beats: 1, beat 2); the slots before it are of beats the song
+// does not have. 0 without a lead bar.
+export function leadFrom(grid) {
+  const n = leadBeats(grid);
+  if (!n) return 0;
+  const meter = allParts(grid)[0].meter;
+  const per = beatsPerBar(meter);
+  let k0 = 0;
+  slotBeats(meter).forEach((b, k) => {
+    if (b <= per - n) k0 = k;
+  });
+  return k0;
+}
+
+// The chords of the lead bar on the beats the song does not have (before
+// leadFrom()), when written there (3.20.1): the one sounding on its first
+// beat goes there, unless it has one of its own; the others go. As the
+// chords are written (app/editor.js); the same map when there are none.
+export function foldLead(grid, chords) {
+  const k0 = leadFrom(grid);
+  const slots = k0 ? chords.get(0) : null;
+  if (!slots || !slots.slice(0, k0).some(Boolean)) return chords;
+  const row = [...slots];
+  const sounding = row.slice(0, k0 + 1).filter(Boolean).pop();
+  for (let k = 0; k < k0; k++) row[k] = "";
+  row[k0] = sounding;
+  const out = new Map(chords);
+  out.set(0, row);
+  return out;
+}
+
+// The chords of the lead bar as 3.20.0 wrote them, from its first beat (on
+// the slots from 0), moved to its beats as they are now, the last of the bar
+// (leadFrom() on): there are chords on the beats the song does not have only
+// then. As a project, the edits kept in the browser or a shared analysis are
+// read; the same map otherwise.
+export function liftLead(grid, chords) {
+  const k0 = leadFrom(grid);
+  const slots = k0 ? chords.get(0) : null;
+  if (!slots || !slots.slice(0, k0).some(Boolean)) return chords;
+  const n = slots.length;
+  const row = new Array(n).fill("");
+  slots.forEach((t, j) => {
+    if (!t) return;
+    const q = Math.min(n - 1, j + k0);
+    row[q] = row[q] ? `${row[q]} ${t}` : t;
+  });
+  const out = new Map(chords);
+  out.set(0, row);
+  return out;
 }
 
 export const emptyGrid = () => ({ beats: [], bars: [], offset: 0, chords: new Map(), sections: [], notes: [], meter: "4/4", bpm: null, firstBeat: 0, parts: [], fixes: [] });
@@ -543,7 +603,9 @@ export function rebuildGrid(old, duration) {
     };
   }
   const moved = moveByBar(old, next, to);
-  return { ...next, ...moved, offset: old.offset - shift, shift, to };
+  const out = { ...next, ...moved, offset: old.offset - shift, shift, to };
+  out.chords = foldLead(out, out.chords); // 3.20.1: none on the beats the song does not have
+  return out;
 }
 
 // "Detect tempo from here" (3.4.0): the grid as it is up to `from` (the
@@ -576,7 +638,9 @@ export function spliceGrid(old, map, duration) {
   }
   const back = new Map([...near].map(([j, { i }]) => [i, j]));
   const to = (i) => (back.has(i) ? back.get(i) : null);
-  return { ...next, ...moveByBar(old, next, to), to };
+  const out = { ...next, ...moveByBar(old, next, to), to };
+  out.chords = foldLead(out, out.chords); // 3.20.1: none on the beats the song does not have
+  return out;
 }
 
 // The grid fitted to a song that grew (a take recorded past its end: it goes
@@ -655,6 +719,7 @@ export function applyGridEdits(grid, edits, duration) {
   const meterOf = out.parts.length ? (i) => barMeter(out, i) : out.meter;
   if (edits.chords && typeof edits.chords === "object") out.chords = readChords(on ? Object.fromEntries(Object.entries(edits.chords).map(([i, v]) => [String(+i + on), v])) : edits.chords, meterOf);
   else if (out.meter !== grid.meter || out.parts.length) out.chords = chordsInBars(out.chords, out);
+  out.chords = liftLead(out, out.chords); // 3.20.1: kept by 3.20.0, its lead bar from its first beat
   return out;
 }
 
@@ -693,12 +758,24 @@ export function barLength(grid, i) {
 }
 
 // The times the slots of bar i start at (its beats a chord may start on):
-// spread over the bar, or (an irregular bar of a grid in parts, 3.4.0; the
-// lead bar, 3.20.0) on its part's beats, those past its end at its end.
+// spread over the bar, or (an irregular bar of a grid in parts, 3.4.0) on its
+// part's beats, those past its end at its end; the lead bar (3.20.1), on its
+// beats counted from its end.
 export function slotTimes(grid, i) {
   const a = grid.bars[i];
   const len = barLength(grid, i);
-  if (shaped(grid) || (i === 0 && leadBeats(grid))) {
+  // 3.20.1: the lead bar, its beats the last of the bar: each slot on its
+  // beat counted back from its end; those of the beats the song does not
+  // have (before leadFrom()) at its start, with the first it has.
+  const lead = i === 0 ? leadBeats(grid) : 0;
+  if (lead) {
+    const meter = allParts(grid)[0].meter;
+    const per = beatsPerBar(meter);
+    const k0 = leadFrom(grid);
+    const beat = len / lead;
+    return slotBeats(meter).map((b, k) => (k <= k0 ? a : a + len - (per - b) * beat));
+  }
+  if (shaped(grid)) {
     const shape = barShape(grid, i);
     if (shape.irregular) {
       const T = 60 / shape.bpm;

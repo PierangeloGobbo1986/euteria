@@ -1023,6 +1023,8 @@ button.eye .icon { width: 18px; height: 18px; }
 }
 .chord-slots:focus-within { border-color: var(--gold); }
 .chord-slots.off { opacity: .5; }
+/* 3.20.1: the lead bar alone selected, the fields of the beats the song does not have (before it starts). */
+.chord-slots:not(.off) .chord-slot:disabled { background: rgba(255, 255, 255, .05); cursor: not-allowed; }
 .chord-slot {
   appearance: none;
   -webkit-appearance: none;
@@ -1575,6 +1577,10 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 [data-layout=computer] .ls-bars .ls-chord, [data-layout=computer] .ls-bars .lt-ch { cursor: text; }
 .ls-bars .ls-edit.ls-chord-edit { height: 18px; min-width: 5ch; padding: 0 3px; font-size: 13px; font-weight: 700; color: #e8cf9c; }
 .ls-beat.ls-target { background: rgba(107, 183, 170, .18); box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* 3.20.1: the beats the lead bar (bar 0) does not have, before the song: grey, taking no word and no chord. */
+.ls-beat.ls-gone { pointer-events: none; background: rgba(255, 255, 255, .05); }
+.ls-beat.ls-gone + .ls-beat { border-left-color: rgba(255, 255, 255, .16); }
+[data-layout=computer] .ls-bars .ls-gone .ls-chord { cursor: default; }
 .ls-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--gold); opacity: .85; pointer-events: none; }
 /* 3.17.0: the loop, as Tracks shows it (only shown here; app/lyrics-sheet.js showLoop()): the beats in it on
    its colour, a band over them, an edge where it starts and where it ends (in the bars at its point in the

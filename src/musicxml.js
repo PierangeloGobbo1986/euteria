@@ -42,7 +42,9 @@
 //   measure outside the count of the bars (implicit), as a band starting on
 //   the 2nd or the 4th beat has it; 3.20.0: not the lead bar (bar 0, the
 //   beats before the first bar line), written as a whole bar when it has
-//   chords, and left out with the bars before the first chord when not;
+//   chords (3.20.1: or words; rests on the beats the song does not have, its
+//   chords and words on their beats, the last of the bar), and left out with
+//   the bars before the first chord when not;
 // - repeats (3.8.0, foldOptions(): inside a section, so that the chart reads
 //   straight through, and only where that saves a line): 3.18.0, the cell of
 //   the section, the shortest run of bars it repeats from its start (3.19.0:
@@ -84,7 +86,7 @@
 // notes for the words: the lines are cut with their width (src/chartfit.js).
 
 import { fitLines, runLines, fitsLine, lineSpaces, headerSpaces } from "./chartfit.js";
-import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped, leadBeats } from "./grid.js";
+import { beatsPerBar, slotBeats, chordWords, barNumber, barShape, barPart, allParts, shaped, leadBeats, leadFrom } from "./grid.js";
 import { chordView, estimateKey, parseChord } from "./chordnames.js";
 import { readSuffix, spellParts, spellSuffix, xmlParts } from "./chordspell.js";
 import { sectionTitles } from "./sections.js";
@@ -192,6 +194,12 @@ const SLASH_TYPES = { 3: ["16th", false], 6: ["eighth", false], 9: ["eighth", tr
 function slash(dur, fermata = false, flat = false, lyrics = "") {
   const [type, dot] = SLASH_TYPES[dur];
   return `<note><pitch><step>B</step>${flat ? "<alter>-1</alter>" : ""}<octave>4</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${type}</type>${dot ? "<dot/>" : ""}<stem>none</stem><notehead>slash</notehead>${fermata ? '<notations><fermata type="upright"/></notations>' : ""}${lyrics}</note>`;
+}
+
+// A rest of `dur` divisions (3.20.1: a beat the lead bar does not have).
+function rest(dur) {
+  const [type, dot] = SLASH_TYPES[dur];
+  return `<note><rest/><duration>${dur}</duration><voice>1</voice><type>${type}</type>${dot ? "<dot/>" : ""}</note>`;
 }
 
 // The words of a bar (lyrics: Map bar -> Map slot -> text), in the order of
@@ -374,7 +382,7 @@ function foldOptions(sigs, chorded) {
 // Options: compact (trim and the pickup), repeats, ways (Map section -> the
 // way chosen; by default each section as it is).
 export const MAX_LINES = 4; // sections alike one after the other written once, at most (3.16.0; before 3.18.0 the times of any repeat)
-export function chartPlan(grid, { compact = false, repeats = false, ways: chosen = null, joins = null } = {}) {
+export function chartPlan(grid, { compact = false, repeats = false, ways: chosen = null, joins = null, sung = false } = {}) {
   const n = grid.bars.length;
   const chords = [];
   let before = null;
@@ -383,8 +391,10 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
     before = chords[i];
   }
   // 3.20.0: the lead bar (src/grid.js leadBeats()) without chords left out,
-  // compact or not (a section starting there starts on the bar after it).
-  const from = n > 1 && leadBeats(grid) && !hasChord(chords[0]) ? 1 : 0;
+  // compact or not (a section starting there starts on the bar after it);
+  // 3.20.1: kept when it has words (sung: a singer coming in before bar 1).
+  const lead = n > 1 && leadBeats(grid) > 0 && (hasChord(chords[0]) || sung);
+  const from = n > 1 && leadBeats(grid) && !lead ? 1 : 0;
   const titles = sectionTitles(grid.sections || []);
   const sections = (grid.sections || [])
     .map((s, k) => ({ lo: Math.max(from, s.lo), hi: Math.min(n - 1, s.hi), title: titles[k], name: s.label ? `label:${String(s.label).toLowerCase()}` : `kind:${s.kind}` }))
@@ -401,6 +411,7 @@ export function chartPlan(grid, { compact = false, repeats = false, ways: chosen
       first = Math.min(fc, fs);
       last = Math.max(withChords.length ? withChords[withChords.length - 1] : -1, ...sections.map((s) => s.hi));
     }
+    if (lead) first = 0; // 3.20.1: the lead bar with words, without a chord
     // (3.20.0: not the lead bar, written whole: src/grid.js leadBeats())
     if (sections.length && fc === first && fc === fs - 1 && !(fc === 0 && leadBeats(grid))) {
       pickup = { i: fc, from: Math.max(0, chords[fc].findIndex((t) => t && t.trim())) };
@@ -639,6 +650,10 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     before = barSlots(grid, i, before);
     resolved.set(i, before);
   }
+  // 3.20.1: words in the lead bar (a singer coming in before bar 1) keep it
+  // in the chart (chartPlan()); the beats it does not have, rests.
+  const leadSung = !!(lyrics && leadBeats(grid) && lyrics.get(0) && [...lyrics.get(0).values()].some(Boolean));
+  const gone = leadFrom(grid);
   // The measures of a plan: [the <measure> tag, what is in it] (where the
   // lines start comes after), and what each takes on a line in MuseScore.
   const write = (plan) => {
@@ -697,7 +712,8 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
         const shown = list.map(chordShown).filter(Boolean);
         if (shown.length) room.notes[room.notes.length - 1].chord = shown.join(" ");
         if (!list.length) {
-          x += slash(dur, hold, key.fifths < 0, lyr);
+          // 3.20.1: a beat the lead bar does not have (before the song), a rest.
+          x += i === 0 && s < gone && !lyr ? rest(dur) : slash(dur, hold, key.fifths < 0, lyr);
           continue;
         }
         // Several chords on one beat: one slash, the chords at their offset in it.
@@ -735,7 +751,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
   // The repeats (3.8.0): each section written in the way that takes the
   // fewest lines (foldOptions()), as it is when no way takes fewer, the
   // fewer repeats when two ways take as many.
-  let plan = chartPlan(grid, { compact, repeats });
+  let plan = chartPlan(grid, { compact, repeats, sung: leadSung });
   // The lines the measures of section q (group) take in a plan.
   const linesOf = (p, widths, q) => {
     const at = p.map((m, k) => (m.group === q ? k : -1)).filter((k) => k >= 0);
@@ -749,7 +765,7 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
       // 3.19.0: a way with a small cell only where the repeat of the cell of
       // CELL_LEAST bars or more does not fit on one line (cap measures at
       // most, as wide as a line), the words under it.
-      const plans = reps.map((r, c) => (c ? chartPlan(grid, { compact, repeats, ways: new Map([[q, c]]) }) : plan));
+      const plans = reps.map((r, c) => (c ? chartPlan(grid, { compact, repeats, sung: leadSung, ways: new Map([[q, c]]) }) : plan));
       const oneLine = (p) => {
         const at = p.findIndex((m) => m.group === q);
         if (at < 0 || !p[at].repeatStart) return false;
@@ -772,10 +788,10 @@ export function chartXml({ title = "", subtitle = "", composer = "", arranger = 
     const joins = new Set();
     if (plan.joinable.length) {
       const total = (p) => fitLines(p, cap, widthOf(p, write(p).widths), spread).size;
-      const apart = total(chosen.size ? chartPlan(grid, { compact, repeats, ways: chosen }) : plan);
-      for (const c of plan.joinable) if (total(chartPlan(grid, { compact, repeats, ways: chosen, joins: new Set([c.q]) })) < apart) joins.add(c.q);
+      const apart = total(chosen.size ? chartPlan(grid, { compact, repeats, sung: leadSung, ways: chosen }) : plan);
+      for (const c of plan.joinable) if (total(chartPlan(grid, { compact, repeats, sung: leadSung, ways: chosen, joins: new Set([c.q]) })) < apart) joins.add(c.q);
     }
-    if (chosen.size || joins.size) plan = chartPlan(grid, { compact, repeats, ways: chosen, joins });
+    if (chosen.size || joins.size) plan = chartPlan(grid, { compact, repeats, sung: leadSung, ways: chosen, joins });
   }
   const { measures, widths } = write(plan);
   const breaks = plan.length ? fitLines(plan, cap, widthOf(plan, widths), spread) : new Set();

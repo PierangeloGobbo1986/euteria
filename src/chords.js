@@ -27,7 +27,7 @@
 // (src/chordnames.js): Bb7 in F, A# nowhere but in sharp keys.
 
 import { keyFrom, nameChord } from "./chordnames.js";
-import { barLength, barMeter, barShape, beatsPerBar, shaped, slotCount, slotTimes } from "./grid.js";
+import { barLength, barMeter, barShape, beatsPerBar, shaped, slotCount, slotTimes, leadFrom, leadBeats } from "./grid.js";
 
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export const QUALITIES = ["min", "maj", "dim", "aug", "min6", "maj6", "min7", "minmaj7", "maj7", "7", "dim7", "hdim7", "sus2", "sus4"];
@@ -241,11 +241,15 @@ export function barChords(segments, grid, { duration = Infinity, want = () => tr
     const at = slotTimes(grid, i);
     const end = bars[i] + barLength(grid, i);
     // A slot's seconds: of a bar spread over its slots; of an irregular bar
-    // (a grid in parts), its part's beats.
-    const shape = shaped(grid) ? barShape(grid, i) : null;
+    // (a grid in parts; the lead bar, 3.20.1), its part's beats.
+    const lead = i === 0 && leadBeats(grid) > 0;
+    const shape = shaped(grid) || lead ? barShape(grid, i) : null;
     const unit = shape && shape.irregular ? ((60 / shape.bpm) * beatsPerBar(meter)) / n : (end - bars[i]) / n;
+    // The lead bar from the first of its beats the song has (3.20.1: its
+    // beats the last of the bar, src/grid.js leadFrom()).
+    const from = lead ? leadFrom(grid) : 0;
     const spans = [];
-    for (let j = 0; j < n; j++) {
+    for (let j = from; j < n; j++) {
       const a = at[j];
       const b = Math.min(duration, j + 1 < n ? at[j + 1] : end);
       if (!(b > a) || !(unit > 0)) break;
@@ -253,10 +257,10 @@ export function barChords(segments, grid, { duration = Infinity, want = () => tr
     }
     if (!spans.length) continue;
     const slots = new Array(n).fill("");
-    for (const run of barRuns(spans, unit, costs)) {
+    for (const run of barRuns(spans, unit, from ? [0, ...costs.slice(from + 1)] : costs)) {
       if (run.whole && (run.share < ENOUGH || run.sure < SURE)) continue;
       const text = name(run.label);
-      if (text) slots[run.at] = text;
+      if (text) slots[from + run.at] = text;
     }
     if (slots.some(Boolean)) out.set(i, slots);
   }

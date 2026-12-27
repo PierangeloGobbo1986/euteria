@@ -61,6 +61,8 @@ import {
   beatsPerBar,
   allParts,
   leadBeats,
+  leadFrom,
+  foldLead,
   partAt,
   slotBeats,
   slotCount,
@@ -177,6 +179,14 @@ export class Editor {
   // The field of the beat being written.
   get chord() {
     return this.slots[Math.min(this.slot, this.slotCount - 1)];
+  }
+
+  // The first field that takes a chord (3.20.1): with the lead bar alone
+  // selected, its first beat the song has (src/grid.js leadFrom()), the
+  // fields of the beats before it off; 0 otherwise.
+  get firstSlot() {
+    const sel = this.sel;
+    return sel && sel.lo === 0 && sel.hi === 0 ? leadFrom(this.grid) : 0;
   }
 
   // The chords moved by `semitones` (Key): what was typed goes in first, in
@@ -320,7 +330,7 @@ export class Editor {
 
   // The field of beat k, with the cursor in it.
   focusSlot(k) {
-    this.slot = clamp(k, 0, this.slotCount - 1);
+    this.slot = clamp(k, Math.min(this.firstSlot, this.slotCount - 1), this.slotCount - 1);
     if (this.ctx.showTools) this.ctx.showTools(); // a computer: the fields are in the tab Bars and chords
     const input = this.chord;
     // A smartphone: not scrolled at once, or the mouse events a tap sends
@@ -334,6 +344,7 @@ export class Editor {
   _showSlot() {
     const n = this.slotCount;
     if (this.slot >= n) this.slot = n - 1;
+    if (this.slot < this.firstSlot) this.slot = Math.min(this.firstSlot, n - 1);
     const on = !!this.sel;
     this.slots.forEach((input, k) => input.classList.toggle("current", on && k === this.slot));
     this.ctx.timeline.setActiveSlot(on ? this.slot : null);
@@ -388,7 +399,7 @@ export class Editor {
       this.chord.select();
     } else if (e.key === "Tab" && !mod && !e.altKey) {
       const next = k + (e.shiftKey ? -1 : 1);
-      if (next >= 0 && next < n) {
+      if (next >= this.firstSlot && next < n) {
         this.beatMode = true; // the browser goes on to that field: a beat chosen
         return;
       }
@@ -404,7 +415,7 @@ export class Editor {
       const left = e.key === "ArrowLeft";
       if (a !== b || a !== (left ? 0 : input.value.length)) return;
       const next = k + (left ? -1 : 1);
-      if (next < 0 || next >= n) return;
+      if (next < this.firstSlot || next >= n) return;
       e.preventDefault();
       this.focusSlot(next);
       this.beatMode = true;
@@ -821,7 +832,10 @@ export class Editor {
       if (v && v.some(Boolean)) chords.set(i, v);
       else chords.delete(i);
     }
-    this.ctx.app.grid = { ...this.grid, chords };
+    // 3.20.1: none on the beats the lead bar does not have (a chord written
+    // there, with other bars, or pasted: the one sounding on its first beat
+    // goes there).
+    this.ctx.app.grid = { ...this.grid, chords: foldLead(this.grid, chords) };
     this._edited();
   }
 
@@ -1071,7 +1085,7 @@ export class Editor {
     const written = barChords(found.segments, g, { duration: this.duration, want: (i) => i >= start });
     const chords = new Map([...g.chords].filter(([i]) => i < start));
     for (const [i, slots] of written) chords.set(i, slots);
-    app.grid = { ...g, chords };
+    app.grid = { ...g, chords: foldLead(g, chords) };
     this.loadInput();
     const n = written.size;
     this._edited(quiet ? "" : this.chordsSaid(n, start));
@@ -1128,7 +1142,7 @@ export class Editor {
     this.commitInput();
     this.on = false;
     timeline.setEditing(false);
-    app.grid = grid;
+    app.grid = { ...grid, chords: foldLead(grid, grid.chords) }; // 3.20.1: none on the beats the lead bar does not have
     if (built !== null) this.built = built;
     this.sel = null;
     app.gridVisible = true;
@@ -1144,7 +1158,7 @@ export class Editor {
   shifted(chords, sections, message) {
     if (!this.ctx.player.song) return;
     this.commitInput();
-    this.ctx.app.grid = { ...this.grid, chords, sections };
+    this.ctx.app.grid = { ...this.grid, chords: foldLead(this.grid, chords), sections };
     this.loadInput();
     this._edited(message);
   }
@@ -1424,7 +1438,8 @@ export class Editor {
       this.loadInput();
       this._labelSlots();
     }
-    for (const input of this.slots) input.disabled = !sel;
+    const from = this.firstSlot; // 3.20.1: the lead bar alone, its beats before the song off
+    this.slots.forEach((input, k) => (input.disabled = !sel || k < from));
     this.note.disabled = !sel;
     $("chord-slots").classList.toggle("off", !sel);
     $("chord-cut").disabled = !sel;
