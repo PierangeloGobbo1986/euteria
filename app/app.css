@@ -1603,8 +1603,11 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
 .lt-row { display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 4px; margin: 0 0 7px; }
 .lt-row.lt-stanza { margin-top: 14px; }
 .lt-title + .lt-row { margin-top: 0; }
-.lt-seg { display: inline-flex; flex-wrap: wrap; align-items: flex-end; max-width: 100%; padding: 0 2px 0 0; border-radius: 5px; }
-.lt-bl { flex: none; align-self: stretch; width: 1px; margin: 3px 7px 3px 2px; background: var(--border-hi); }
+.lt-seg { display: inline-flex; flex-wrap: wrap; align-items: flex-end; max-width: 100%; padding: 12px 2px 0 0; border-radius: 5px; }
+.lt-bl { position: relative; flex: none; align-self: stretch; width: 1px; margin: 3px 7px 3px 2px; background: var(--border-hi); }
+/* 3.21.0: the bar's number over the bar line it starts with, as in Bars (gold while it plays). */
+.lt-bl[data-num]::before { content: attr(data-num); position: absolute; bottom: 100%; left: 0; font-size: 10.5px; line-height: 12px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.lt-seg.lt-on > .lt-bl[data-num]::before { color: var(--gold); }
 .lt-bl.lt-end { margin: 3px 0 3px 4px; }
 /* The bar playing (3.17.0: not lit whole): its bar line gold. */
 .lt-seg.lt-on > .lt-bl:not(.lt-end) { width: 2px; margin-right: 6px; background: var(--gold); }
@@ -1646,6 +1649,8 @@ html[lang=it] .help-text[lang=en], html:not([lang=it]) .help-text[lang=it] { dis
   .print-sheet .lt-row { margin: 0 0 5pt; break-inside: avoid; page-break-inside: avoid; }
   .print-sheet .lt-row.lt-stanza { margin-top: 10pt; }
   .print-sheet .lt-seg, .print-sheet .lt-seg.lt-on, .print-sheet .lt-loop { background: none; box-shadow: none; }
+  .print-sheet .lt-seg { padding-top: 8pt; }
+  .print-sheet .lt-bl[data-num]::before, .print-sheet .lt-seg.lt-on > .lt-bl[data-num]::before { font-size: 7pt; line-height: 8pt; color: #666; }
   .print-sheet .lt-bl, .print-sheet .lt-seg.lt-on > .lt-bl:not(.lt-end), .print-sheet .lt-bl.lt-loop-bl { width: 1px; margin-right: 7px; background: #999; box-shadow: none; }
   .print-sheet .lt-ch { min-height: 12pt; font-size: 10pt; line-height: 12pt; color: #000; }
   .print-sheet .lt-chords .lt-ch { min-height: 14pt; font-size: 10.5pt; line-height: 14pt; }

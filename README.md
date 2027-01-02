@@ -55,7 +55,9 @@ the chords stay where they are (raised a tone with it ticked, then unticked and 
 0: the audio as recorded, the chords still a tone up), kept with the song; the chart, the
 analysis shared and the community get the chords as shown; *Sync lyrics* no longer writes as
 lines the words Whisper heard that the text has nowhere (too often wrong), only lines of the
-text sung again. **3.20.1** (December 2026): bar 0 has its beats as the last of the bar, as the
+text sung again. **3.21.0** (January 2027): in *Text and chords* each bar's number over the bar
+line it starts with, as in *Bars* (gold while it plays), in the PDF too; the key S stops the song
+and goes back to the start, as ■. **3.20.1** (December 2026): bar 0 has its beats as the last of the bar, as the
 metronome counts them (one beat in 4/4 is beat 4; 3.20.0 counted them from its first), the
 beats the song does not have empty and grey, taking no chord and no word; words sung there (a
 singer coming in before bar 1) are on their beat, and keep bar 0 in the chart for MuseScore,
@@ -176,7 +178,8 @@ open, the keys of the player do nothing and the page under it stays still.
   bar numbers and the time scale) and their names stay in view under the transport, as the
   transport does under the bar at the top (2.22), and work there as in their place.
   The page is up to 1360 pixels wide (1280 before 2.14). Volumes and tempo also have
-  sliders. Keys: Space play or pause, ← → 5 seconds, Home back to the start, L loop on or
+  sliders. Keys: Space play or pause, S stop (3.21.0: as ■, back to the start, or to the
+  loop's), ← → 5 seconds, Home back to the start, L loop on or
   off, M metronome on or off, [ and ] loop start and end at the current position, R record
   a take (again: stop), 1 to 9 switch a track on or off, + and − zoom, 0 the whole song,
   Ctrl+S (⌘S on a Mac) save, Ctrl+Z undo, Ctrl+Shift+Z or Ctrl+Y redo (⌘Z and ⇧⌘Z on a
@@ -549,7 +552,7 @@ MuseScore*, the two half as high, so that the card stays in one row at 1280 px w
 *Text and chords* shows them in the card (below), built again apart in `#print-sheet`, under the
 title of the chart, its composer and performer (once when the same), the Directions and
 *Transcribed by: name*: alone on white pages (`@media print` in `app/app.css`: black on white,
-the chords bold over the words, the bar lines grey, a row never split over two pages, the titles
+the chords bold over the words, the bar lines grey with the bars' numbers over them (3.21.0), a row never split over two pages, the titles
 of the sections kept with their first rows). It opens the browser's print window, where *Save
 as PDF* saves them (the page's title the song's and its performer's meanwhile: the PDF's name).
 On for a song with lyrics; without bars or times, their lines.
@@ -625,7 +628,11 @@ shows the song instead as a song book or a chord site writes it (*Bars* back; th
 per line sung (`textRows()` in `app/lyrics-sheet.js`), its words on the left, on the same beats
 as in the bars, each chord over the beat it starts on: over the word sung there, or over a space
 where no word starts. In a line a chord is shown where it changes, the first in the row even
-the same as before, and those of a bar without its words; a bar line where each bar starts.
+the same as before, and those of a bar without its words; a bar line where each bar starts,
+the bar's number over it (3.21.0, as in *Bars*: `data-num` on the bar line, shown by
+`.lt-bl[data-num]::before` in `app/app.css` in a thin band over the chords, gold while the bar
+plays; in the PDF 7 pt grey), also on the bar line a line starts with in a bar shared with the
+line before.
 A line runs from the bar line of the bar of its first word (3.13.0: always; the pickup after
 it, the chord of the bar over the space before it: "| C And | C the road runs | G on and on") to
 the end of the bar of its last word, closed by a bar line (3.13.1: "| G on and on |"), or to

@@ -444,7 +444,7 @@ export class LyricsSheet {
         }
         sec = s;
       }
-      const el = this.rowEl(lyrics, slots, g, chord, before, row, unplaced);
+      const el = this.rowEl(lyrics, grid, slots, g, chord, before, row, unplaced);
       if (row.kind === "line") {
         const st = lyrics.lines[row.line].stanza;
         if (stanza >= 0 && st !== stanza) el.classList.add("lt-stanza");
@@ -456,9 +456,10 @@ export class LyricsSheet {
   }
 
   // A row of the text: the beats it runs over, each bar a piece (its bar
-  // line, its beats with a chord or words); a beat already in the row before
-  // (a line sharing it) only with this line's words.
-  rowEl(lyrics, slots, g, chord, before, row, unplaced) {
+  // line, with its number over it, 3.21.0; its beats with a chord or words);
+  // a beat already in the row before (a line sharing it) only with this
+  // line's words.
+  rowEl(lyrics, grid, slots, g, chord, before, row, unplaced) {
     const el = document.createElement("div");
     const line = row.kind === "line";
     el.className = line ? "lt-row lt-line" : "lt-row lt-chords";
@@ -506,6 +507,7 @@ export class LyricsSheet {
         b.className = "lt-bl";
         b.dataset.bar = String(bar);
         b.dataset.slot = "0";
+        b.dataset.num = String(barNumber(grid, bar)); // 3.21.0: over it, as in Bars (app.css)
         piece(bar).append(b);
       }
       const ws = words.get(q);

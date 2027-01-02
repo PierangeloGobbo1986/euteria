@@ -92,6 +92,7 @@ function renderShortcuts() {
   const mod = MAC ? "⌘" : "Ctrl+";
   const keyboard = [
     [tr("Space"), tr("Play or pause")],
+    ["S", tr("Stop: back to the start")],
     ["← →", tr("5 seconds back or forward")],
     [tr("Home"), tr("Back to the start")],
     ["L", tr("Loop on or off")],
@@ -5357,6 +5358,10 @@ function onKey(e) {
   } else if (e.key === "Home") {
     e.preventDefault();
     player.seek(player.loop.on ? player.loop.start : 0);
+    revealPlayhead();
+  } else if ((e.key === "s" || e.key === "S") && !e.repeat) {
+    // 3.21.0: Stop, as ■ (back to the start, or to the loop's).
+    player.stop();
     revealPlayhead();
   } else if ((e.key === "l" || e.key === "L") && !e.repeat) {
     toggleLoop();
